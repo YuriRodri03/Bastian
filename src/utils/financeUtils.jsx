@@ -1,7 +1,7 @@
 // src/utils/financeUtils.jsx
 import React from 'react';
 import {
-  Briefcase, GraduationCap, Laptop, PiggyBank, TrendingUp,
+  Briefcase, GraduationCap, Laptop, PiggyBank, TrendingUp, Coins,
   Home, ShoppingCart, Utensils, Car, FileText, HeartPulse, BookOpen,
   Tv, Smile, CreditCard, Landmark, Tag
 } from 'lucide-react';
@@ -14,12 +14,14 @@ import {
 export const CATEGORIA_CARTAO = 'Cartão de Crédito';
 export const CATEGORIA_APORTE = 'Aporte de Investimento';
 export const CATEGORIA_RENDIMENTO = 'Rendimento de Investimento';
+export const CATEGORIA_RENDIMENTO_CAIXA = 'Rendimento em Caixa (CDI)';
 export const CATEGORIA_RESGATE = 'Resgate de Investimento';
 
 export const CATEGORIAS_RECEITA = [
   'Bolsa/Auxílio',
   'Salário',
   'Freelance',
+  CATEGORIA_RENDIMENTO_CAIXA,
   CATEGORIA_RENDIMENTO,
   CATEGORIA_RESGATE,
   'Outros'
@@ -69,6 +71,7 @@ const CATEGORY_ICONS = {
   'Salário': [Briefcase, 'text-emerald-400'],
   'Bolsa/Auxílio': [GraduationCap, 'text-cyan-400'],
   'Freelance': [Laptop, 'text-indigo-400'],
+  [CATEGORIA_RENDIMENTO_CAIXA]: [Coins, 'text-cyan-400'],
   [CATEGORIA_RENDIMENTO]: [TrendingUp, 'text-emerald-400'],
   [CATEGORIA_RESGATE]: [Landmark, 'text-teal-400'],
   [CATEGORIA_APORTE]: [PiggyBank, 'text-emerald-400'],
@@ -145,8 +148,16 @@ export const formatDateToBR = (dateStr) => {
   return `${dd}/${mm}/${yyyy}`;
 };
 
+// Diferença em dias inteiros entre duas datas (positivo = dateB é posterior a dateA)
+export const diffDaysISO = (dateA, dateB) => {
+  if (!dateA || !dateB) return 0;
+  const a = new Date(`${normalizeDateISO(dateA)}T00:00:00`);
+  const b = new Date(`${normalizeDateISO(dateB)}T00:00:00`);
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return 0;
+  return Math.round((b.getTime() - a.getTime()) / (1000 * 60 * 60 * 24));
+};
+
 // Soma meses mantendo o dia, limitado ao último dia do mês de destino.
-// Antes: 31/01 + 1 mês virava 03/03 (Fev 31 "transborda"), pulando fevereiro.
 export const addMonthsToDate = (isoDateStr, monthsToAdd) => {
   const clean = normalizeDateISO(isoDateStr);
   const [year, month, day] = clean.split('-').map(Number);
@@ -156,6 +167,35 @@ export const addMonthsToDate = (isoDateStr, monthsToAdd) => {
   const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
   target.setDate(Math.min(day, lastDay));
   return toLocalISO(target);
+};
+
+/* ------------------------------------------------------------------ */
+/* Metadados de Baixa (atraso, juros/multa e renegociação)             */
+/* ------------------------------------------------------------------ */
+
+const BAIXA_MARKER = ' [BAIXA:';
+
+export const extractBaixaMeta = (description = '') => {
+  const raw = String(description ?? '').trim();
+  const idx = raw.lastIndexOf(BAIXA_MARKER);
+  if (idx !== -1 && raw.endsWith(']')) {
+    const cleanText = raw.slice(0, idx).trim();
+    try {
+      const parsed = JSON.parse(raw.slice(idx + BAIXA_MARKER.length, -1));
+      if (parsed && typeof parsed === 'object') {
+        return { cleanText, baixa: parsed };
+      }
+    } catch {
+      return { cleanText: raw, baixa: null };
+    }
+  }
+  return { cleanText: raw, baixa: null };
+};
+
+export const attachBaixaMeta = (description = '', baixa = null) => {
+  const { cleanText } = extractBaixaMeta(description);
+  if (!baixa) return cleanText;
+  return `${cleanText}${BAIXA_MARKER}${JSON.stringify(baixa)}]`;
 };
 
 /* ------------------------------------------------------------------ */
@@ -182,14 +222,19 @@ const tryParseItems = (text) => {
   }
 };
 
-// Reconhece os formatos de fatura:
+// Reconhece os formatos de fatura + metadados de baixa:
 // 1) "Fatura [ITENS:[{...}]]"
 // 2) "Fatura [{...}]"  (formato atual, JSON direto)
-// 3) "Fatura [Uber: R$ 20,00 | Ifood: R$ 35,00]"  (legado; SÓ para a categoria Cartão de Crédito,
-//    senão uma descrição comum como "Aluguel [apto 12]" viraria uma fatura)
+// 3) "Fatura [Uber: R$ 20,00 | Ifood: R$ 35,00]"  (legado; SÓ para a categoria Cartão de Crédito)
 export const parseFaturaDescription = (description = '', category = '') => {
-  const raw = String(description ?? '').trim();
-  const found = (mainTitle, items) => ({ isFaturaCartao: items.length > 0, mainTitle, items });
+  const { cleanText: raw, baixa } = extractBaixaMeta(description);
+  const isCard = category === CATEGORIA_CARTAO;
+  const found = (mainTitle, items) => ({
+    isFaturaCartao: isCard || items.length > 0,
+    mainTitle,
+    items,
+    baixa
+  });
 
   const itensMarker = raw.indexOf(' [ITENS:');
   if (itensMarker !== -1 && raw.endsWith(']')) {
@@ -203,7 +248,7 @@ export const parseFaturaDescription = (description = '', category = '') => {
     if (items) return found(raw.slice(0, jsonMarker).trim(), items);
   }
 
-  if (category === CATEGORIA_CARTAO) {
+  if (isCard) {
     const bracketStart = raw.indexOf(' [');
     if (bracketStart !== -1 && raw.endsWith(']')) {
       const inside = raw.slice(bracketStart + 2, -1).trim();
@@ -223,20 +268,21 @@ export const parseFaturaDescription = (description = '', category = '') => {
     }
   }
 
-  return { isFaturaCartao: false, mainTitle: raw, items: [] };
+  return { isFaturaCartao: isCard, mainTitle: raw, items: [], baixa };
 };
 
-// Salva no formato "Titulo [{"id":...,"nome":...,"valor":...}]"
-export const serializeFaturaDescription = (baseDescription, category, cartItems = []) => {
-  // Sem categoria: só remove um sufixo JSON já existente, sem interpretar "[texto]" digitado pelo usuário
+// Salva no formato "Titulo [{"id":...,"nome":...,"valor":...}]" + opcional [BAIXA:{...}]
+export const serializeFaturaDescription = (baseDescription, category, cartItems = [], baixa = null) => {
+  // Sem categoria: só remove um sufixo JSON/BAIXA já existente, sem interpretar "[texto]" digitado pelo usuário
   const { mainTitle } = parseFaturaDescription(baseDescription);
   const isCard = category === CATEGORIA_CARTAO;
-  // O título padrão de fatura só vale para cartão (antes qualquer categoria vazia virava "Fatura...")
   const cleanDesc = mainTitle || (isCard ? 'Fatura Cartão de Crédito' : '');
 
+  let result = cleanDesc;
   if (isCard && Array.isArray(cartItems) && cartItems.length > 0) {
     const items = cartItems.map(({ id, nome, valor }) => ({ id, nome, valor }));
-    return `${cleanDesc} ${JSON.stringify(items)}`;
+    result = `${cleanDesc} ${JSON.stringify(items)}`;
   }
-  return cleanDesc;
+
+  return attachBaixaMeta(result, baixa);
 };

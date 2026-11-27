@@ -5,7 +5,8 @@ import {
   Dumbbell, Trash2, Calendar, Scale, Ruler, Play, Plus,
   ChevronDown, ChevronUp, Edit3, Check, X, UserCircle, AlertCircle,
   Timer, RotateCcw, Search, TrendingUp, CheckCircle2,
-  Brain, Moon, Smile, Wind, Sparkles, BatteryCharging, RefreshCw
+  Brain, Moon, Smile, Wind, Sparkles, BatteryCharging, RefreshCw,
+  Quote, Flame
 } from 'lucide-react';
 import {
   AreaChart, Area, ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid,
@@ -31,6 +32,12 @@ const SLEEP_QUALITIES = [
   { id: 'Insônia / Pouco', label: 'Insônia / Pouco', color: 'bg-rose-500/20 text-rose-300 border-rose-500/30' }
 ];
 
+const ENERGY_BADGE = {
+  Alta: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+  Moderada: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+  Baixa: 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+};
+
 const MENTAL_TAGS = [
   'Foco no Mestrado', 'Código / Dev Fluindo', 'Treino Pago', 'Boa Conversa / Lazer',
   'Ansiedade / Prazos', 'Excesso de Café', 'Cansaço Mental', 'Sono Atrasado'
@@ -53,7 +60,7 @@ const BREATH_PHASES = [
   'Pulmões vazios... (4s)'
 ];
 const BREATH_TOTAL_TICKS = 16; // 4 ciclos de 16 s = 1 minuto
-
+const SLEEP_GOAL_HOURS = 7.5;
 const CHECKS_KEY = 'treino_checks_em_andamento';
 
 const FILTROS_HISTORICO = [
@@ -87,29 +94,118 @@ const diaISO = (d) =>
 
 const hojeISO = () => diaISO(new Date());
 
-// Peso vem de type 'peso'; as demais medidas, de type 'medida' com o título igual ao nome
-// (sem diferenciar maiúscula/acento: o Bastian pode registrar "cintura" em minúsculo)
+const ontemISO = () => {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return diaISO(d);
+};
+
+const formatDayGroupLabel = (iso) => {
+  if (iso === hojeISO()) return 'Hoje';
+  if (iso === ontemISO()) return 'Ontem';
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+};
+
+const formatHourBR = (dateString) => {
+  if (!dateString) return '';
+  return new Date(dateString).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+};
+
 const combinaComMedida = (log, nomeMedida) =>
   nomeMedida === 'Peso' ? log.type === 'peso' : log.type === 'medida' && norm(log.title) === norm(nomeMedida);
-
-const formatDateToBR = (dateString) => {
-  if (!dateString) return '';
-  return new Date(dateString).toLocaleDateString('pt-BR', {
-    day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'
-  });
-};
 
 const lerChecksSalvos = () => {
   try {
     const salvo = JSON.parse(localStorage.getItem(CHECKS_KEY) || 'null');
-    // Marcações de outro dia não valem: o treino de ontem não pode aparecer pela metade hoje
     if (salvo && salvo.dia === hojeISO() && salvo.checks) return salvo.checks;
   } catch { /* ignora */ }
   return {};
 };
 
-// Um único AudioContext, criado/ativado num clique (políticas de autoplay e o limite de contextos do navegador).
-// Antes, cada bipe criava um contexto novo e nunca o fechava.
+/* ------------------------------------------------------------------ */
+/* Parsers de Logs (Sono, Humor/Mental e Treino)                       */
+/* ------------------------------------------------------------------ */
+
+const parseSleepLog = (log) => {
+  const raw = String(log.title || '').trim();
+  const match = raw.match(/^Sono\s*\(([^)]+)\)(?::\s*(.*))?$/i);
+  if (match) {
+    return {
+      quality: match[1].trim(),
+      note: (match[2] || '').trim()
+    };
+  }
+  const cleanNote = raw.replace(/^Sono:?\s*/i, '').trim();
+  const matchedQuality = SLEEP_QUALITIES.find((q) => norm(cleanNote).includes(norm(q.id)));
+  return {
+    quality: matchedQuality ? matchedQuality.id : null,
+    note: matchedQuality && norm(cleanNote) === norm(matchedQuality.id) ? '' : cleanNote
+  };
+};
+
+const parseMoodLog = (log) => {
+  const raw = String(log.title || '').trim();
+  const score = Number(log.value);
+  const moodObj = MOOD_LEVELS.find((m) => m.score === score) || null;
+
+  const sepIdx = raw.indexOf(': ');
+  const headerPart = sepIdx !== -1 ? raw.slice(0, sepIdx).trim() : raw;
+  const bodyPart = sepIdx !== -1 ? raw.slice(sepIdx + 2).trim() : '';
+
+  const emoji = moodObj?.emoji || '🧠';
+  const label = headerPart
+    .replace(/^Humor:?\s*/i, '')
+    .replace(/^[😫😕😐🙂🤩]\s*/, '')
+    .trim() || moodObj?.label || 'Check-in Mental';
+
+  let energy = null;
+  let tags = [];
+  const noteParts = [];
+
+  if (bodyPart) {
+    bodyPart.split(' • ').map((p) => p.trim()).filter(Boolean).forEach((segment) => {
+      const energyMatch = segment.match(/^Energia:\s*(.+)$/i);
+      if (energyMatch) {
+        energy = energyMatch[1].trim();
+        return;
+      }
+      if (segment.startsWith('[') && segment.endsWith(']')) {
+        tags = segment.slice(1, -1).split(',').map((t) => t.trim()).filter(Boolean);
+        return;
+      }
+      noteParts.push(segment);
+    });
+  }
+
+  return {
+    emoji,
+    label,
+    score: Number.isNaN(score) ? null : score,
+    moodStyle: moodObj?.color || 'border-purple-500/30 bg-purple-500/15 text-purple-300',
+    energy,
+    tags,
+    note: noteParts.join(' • ')
+  };
+};
+
+const parseWorkoutLog = (log) => {
+  const raw = String(log.title || '').trim();
+  const sepIdx = raw.indexOf(': ');
+  if (sepIdx === -1) return { title: raw || 'Treino Concluído', exercises: [] };
+  const title = raw.slice(0, sepIdx).trim();
+  const exercises = raw
+    .slice(sepIdx + 2)
+    .split(' • ')
+    .map((e) => e.trim())
+    .filter(Boolean);
+  return { title, exercises };
+};
+
+/* ------------------------------------------------------------------ */
+/* Áudio do timer de descanso                                          */
+/* ------------------------------------------------------------------ */
+
 let audioCtxCompartilhado = null;
 const getAudioCtx = () => {
   const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -180,6 +276,203 @@ const DeleteButton = ({ confirming, onClick, title, confirmLabel = 'Confirmar?',
   </button>
 );
 
+/* Card inteligente para cada tipo de log no Histórico */
+const HistoryLogCard = ({ log, isConfirming, onDelete }) => {
+  const [expanded, setExpanded] = useState(false);
+  const hora = formatHourBR(log.created_at || log.date);
+
+  // 1. LOG DE SONO
+  if (log.type === 'sono') {
+    const { quality, note } = parseSleepLog(log);
+    const hours = Number(log.value || 0);
+    const qualityObj = SLEEP_QUALITIES.find((q) => norm(q.id) === norm(quality));
+    const pct = Math.min(100, Math.round((hours / SLEEP_GOAL_HOURS) * 100));
+    const barColor =
+      hours >= 7.5 ? 'bg-emerald-400' :
+      hours >= 6 ? 'bg-indigo-400' :
+      hours >= 5 ? 'bg-amber-400' : 'bg-rose-400';
+
+    return (
+      <div className="p-4 bg-gradient-to-r from-indigo-950/35 to-black/30 border border-indigo-500/20 rounded-2xl hover:border-indigo-500/40 transition-all space-y-2.5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="flex items-center justify-center w-10 h-10 rounded-xl border bg-blue-500/15 border-blue-500/30 text-blue-300 shrink-0">
+              <Moon size={18} />
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-white text-sm font-bold">Noite de Sono</span>
+                {quality && (
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${qualityObj?.color || 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30'}`}>
+                    {quality}
+                  </span>
+                )}
+              </div>
+              <span className="text-[10px] text-slate-400 font-mono">Registrado às {hora}</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="font-mono text-sm font-bold px-3 py-1 rounded-xl border bg-indigo-500/15 text-indigo-200 border-indigo-500/30">
+              {hours}h
+            </div>
+            <DeleteButton confirming={isConfirming} onClick={onDelete} title="Excluir registro de sono" iconSize={15} className="p-2 text-xs" />
+          </div>
+        </div>
+
+        {/* Mini barra de progresso da meta de 7.5h */}
+        <div className="flex items-center gap-2.5 pl-13">
+          <div className="flex-1 h-1.5 bg-black/50 rounded-full overflow-hidden border border-white/5">
+            <div className={`h-full rounded-full transition-all ${barColor}`} style={{ width: `${pct}%` }} />
+          </div>
+          <span className="text-[10px] font-mono text-slate-400 shrink-0">{pct}% da meta</span>
+        </div>
+
+        {note && (
+          <div className="flex items-start gap-2 bg-black/30 border border-white/5 rounded-xl px-3 py-2 text-xs text-slate-300 leading-relaxed">
+            <Quote size={12} className="text-indigo-400/70 shrink-0 mt-0.5" />
+            <span>{note}</span>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // 2. LOG DE HUMOR / MENTAL
+  if (log.type === 'humor') {
+    const parsed = parseMoodLog(log);
+    const energyStyle = ENERGY_BADGE[parsed.energy] || 'bg-white/5 text-slate-300 border-white/10';
+
+    return (
+      <div className="p-4 bg-gradient-to-r from-purple-950/30 to-black/30 border border-purple-500/20 rounded-2xl hover:border-purple-500/40 transition-all space-y-2.5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className={`flex items-center justify-center w-10 h-10 rounded-xl border text-xl shrink-0 ${parsed.moodStyle}`}>
+              {parsed.emoji}
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-white text-sm font-bold truncate">{parsed.label}</span>
+                {parsed.energy && (
+                  <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md border ${energyStyle}`}>
+                    <BatteryCharging size={11} /> {parsed.energy}
+                  </span>
+                )}
+              </div>
+              <span className="text-[10px] text-slate-400 font-mono">Check-in às {hora}</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {parsed.score != null && (
+              <div className={`font-mono text-xs font-bold px-2.5 py-1 rounded-xl border ${parsed.moodStyle}`}>
+                {parsed.score}/5
+              </div>
+            )}
+            <DeleteButton confirming={isConfirming} onClick={onDelete} title="Excluir check-in mental" iconSize={15} className="p-2 text-xs" />
+          </div>
+        </div>
+
+        {parsed.tags.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {parsed.tags.map((tag) => (
+              <span key={tag} className="text-[10px] font-semibold px-2 py-0.5 rounded-lg bg-cyan-500/10 text-cyan-300 border border-cyan-500/20">
+                #{tag}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {parsed.note && (
+          <div className="flex items-start gap-2 bg-black/30 border border-white/5 rounded-xl px-3 py-2 text-xs text-slate-300 leading-relaxed">
+            <Quote size={12} className="text-purple-400/70 shrink-0 mt-0.5" />
+            <span>{parsed.note}</span>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // 3. LOG DE TREINO (Com lista de exercícios expansível)
+  if (log.type === 'treino') {
+    const { title, exercises } = parseWorkoutLog(log);
+
+    return (
+      <div className="p-4 bg-black/30 border border-white/10 rounded-2xl hover:border-indigo-500/30 transition-all space-y-2.5">
+        <div className="flex items-start sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="flex items-center justify-center w-10 h-10 rounded-xl border bg-indigo-500/10 border-indigo-500/25 text-indigo-400 shrink-0">
+              <Dumbbell size={18} />
+            </span>
+            <div className="min-w-0">
+              <h4 className="text-white text-sm font-bold truncate">{title}</h4>
+              <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                <span className="text-[10px] text-slate-400 font-mono">{hora}</span>
+                {exercises.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setExpanded((v) => !v)}
+                    className="text-[10px] font-bold text-cyan-400 hover:text-cyan-300 flex items-center gap-0.5"
+                  >
+                    {expanded ? 'Ocultar' : `Ver ${exercises.length} exercícios`}
+                    {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {log.value != null && (
+              <div className="font-mono text-xs sm:text-sm font-bold px-3 py-1 rounded-xl border bg-indigo-500/10 text-indigo-300 border-indigo-500/25">
+                {log.value} {log.unit || 'min'}
+              </div>
+            )}
+            <DeleteButton confirming={isConfirming} onClick={onDelete} title="Excluir treino" iconSize={15} className="p-2 text-xs" />
+          </div>
+        </div>
+
+        {expanded && exercises.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-2 border-t border-white/5">
+            {exercises.map((ex, idx) => (
+              <div key={idx} className="text-[11px] text-slate-300 bg-white/5 border border-white/5 px-2.5 py-1.5 rounded-lg">
+                {ex}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // 4. LOG DE PESO E MEDIDAS
+  const style = TAG_CONFIG[log.type] || TAG_CONFIG.medida;
+  const Icon = style.icon;
+
+  return (
+    <div className="flex items-center justify-between p-3.5 bg-black/30 border border-white/10 rounded-2xl hover:border-white/20 transition-all gap-3">
+      <div className="flex items-center gap-3 min-w-0">
+        <span className={`flex items-center justify-center w-10 h-10 rounded-xl border shrink-0 ${style.bg} ${style.border} ${style.text}`}>
+          <Icon size={18} />
+        </span>
+        <div className="min-w-0">
+          <h4 className="text-white text-sm font-bold truncate">{log.title}</h4>
+          <span className="text-[10px] text-slate-400 font-mono">{hora} · {log.type}</span>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 shrink-0">
+        {log.value != null && (
+          <div className={`font-mono text-xs sm:text-sm font-bold px-3 py-1 rounded-xl border ${style.bg} ${style.text} ${style.border}`}>
+            {log.value} {log.unit}
+          </div>
+        )}
+        <DeleteButton confirming={isConfirming} onClick={onDelete} title="Excluir registro" iconSize={15} className="p-2 text-xs" />
+      </div>
+    </div>
+  );
+};
+
 /* ------------------------------------------------------------------ */
 /* Página                                                              */
 /* ------------------------------------------------------------------ */
@@ -192,7 +485,7 @@ export default function Treino() {
     syncFichasWithCloud
   } = useFitnessStore();
 
-  const [activeTab, setActiveTab] = useState('fisico'); // 'fisico' | 'mental'
+  const [activeTab, setActiveTab] = useState('fisico');
 
   /* ------------------------------ Toast e ações ------------------------------ */
 
@@ -200,10 +493,10 @@ export default function Treino() {
   const toastTimerRef = useRef(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const confirmTimerRef = useRef(null);
-  const [savingKey, setSavingKey] = useState(null); // evita salvar duas vezes com cliques rápidos
+  const [savingKey, setSavingKey] = useState(null);
 
   const showToast = (message, type = 'success') => {
-    clearTimeout(toastTimerRef.current); // antes, o timer do aviso anterior escondia o novo antes da hora
+    clearTimeout(toastTimerRef.current);
     setToast({ show: true, message, type });
     toastTimerRef.current = setTimeout(() => setToast((prev) => ({ ...prev, show: false })), 3500);
   };
@@ -213,7 +506,6 @@ export default function Treino() {
     clearTimeout(confirmTimerRef.current);
   }, []);
 
-  // Executa uma ação de gravação uma vez por vez; qualquer falha vira um aviso na tela
   const guarded = async (key, fn, mensagemErro) => {
     if (savingKey) return;
     setSavingKey(key);
@@ -258,8 +550,6 @@ export default function Treino() {
   const [selectedTags, setSelectedTags] = useState([]);
   const [moodNote, setMoodNote] = useState('');
 
-  // Respiração quadrada 4-4-4-4. A fase é derivada do passo (antes, setBreathPhase rodava dentro do
-  // updater do setBreathStep: efeito colateral que o React Strict Mode executa em dobro)
   const [breathingActive, setBreathingActive] = useState(false);
   const [breathStep, setBreathStep] = useState(0);
   const breathPhase = breathingActive ? BREATH_PHASES[breathStep] : 'Pronto para relaxar';
@@ -274,7 +564,6 @@ export default function Treino() {
     const interval = setInterval(() => {
       ticks += 1;
       if (ticks >= BREATH_TOTAL_TICKS) {
-        // o botão diz "Iniciar 1 min", mas a sessão nunca terminava sozinha
         setBreathingActive(false);
         showToast('Sessão de respiração concluída.');
         return;
@@ -320,8 +609,6 @@ export default function Treino() {
 
   /* ------------------------ Descanso entre séries (físico) ------------------------ */
 
-  // Baseado em horário de término (e não em "menos 1 a cada segundo"): continua certo mesmo se o navegador
-  // atrasar os timers com a aba em segundo plano ou a tela bloqueada
   const [restEndsAt, setRestEndsAt] = useState(null);
   const [restSeconds, setRestSeconds] = useState(0);
   const [restPreset, setRestPreset] = useState(null);
@@ -349,10 +636,15 @@ export default function Treino() {
   }, [restEndsAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const startRestTimer = (secs) => {
-    prepararAudio(); // dentro do clique, para o bipe poder tocar depois
+    prepararAudio();
     setRestPreset(secs);
     setRestSeconds(secs);
     setRestEndsAt(Date.now() + secs * 1000);
+  };
+
+  const addRestSeconds = (extra) => {
+    if (!restRunning) return startRestTimer(extra);
+    setRestEndsAt((prev) => (prev ? prev + extra * 1000 : Date.now() + extra * 1000));
   };
 
   const resetRestTimer = () => {
@@ -380,7 +672,6 @@ export default function Treino() {
   const [editFichaTitulo, setEditFichaTitulo] = useState('');
   const [editExercicios, setEditExercicios] = useState([]);
 
-  // As marcações da sessão sobrevivem a um recarregamento acidental no meio do treino (valem só para o dia)
   useEffect(() => {
     try {
       localStorage.setItem(CHECKS_KEY, JSON.stringify({ dia: hojeISO(), checks: checkedExercises }));
@@ -476,7 +767,7 @@ export default function Treino() {
     setEditExercicios((prev) => prev.map((item, idx) => (idx === index ? { ...item, [campo]: valor } : item)));
   };
 
-  // Medidas rápidas (valores digitados)
+  // Medidas rápidas
   const [valoresMedidas, setValoresMedidas] = useState({});
   const [selectedMetricChart, setSelectedMetricChart] = useState('Peso');
 
@@ -512,19 +803,20 @@ export default function Treino() {
   }, [activeTab]);
 
   const {
-    totalTreinos, treinosMesAtual, ultimoPeso, historicoPorMedida, chartEvolutionData,
-    mediaSono7Dias, mediaHumorRecente, ultimoSono, mentalChartData
+    totalTreinos, treinosMesAtual, treinosSemana, ultimoPeso, historicoPorMedida, chartEvolutionData,
+    mediaSono7Dias, mediaHumorRecente, ultimoSono, mentalChartData, topPositiveTag
   } = useMemo(() => {
     const safeLogs = healthLogs || [];
     const now = new Date();
+    const seteDiasAtras = Date.now() - 7 * 24 * 60 * 60 * 1000;
 
     const treinos = safeLogs.filter((l) => l.type === 'treino');
     const treinosMes = treinos.filter((l) => {
       const d = new Date(l.created_at || l.date);
       return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
     }).length;
+    const treinos7d = treinos.filter((l) => logTime(l) >= seteDiasAtras).length;
 
-    // Histórico de cada medida, do mais recente para o mais antigo (calculado uma vez por mudança nos dados)
     const porMedida = {};
     MEDIDAS.forEach((m) => {
       porMedida[m.nome] = safeLogs.filter((l) => combinaComMedida(l, m.nome)).sort(porDataDesc);
@@ -542,8 +834,15 @@ export default function Treino() {
     const media = (lista) =>
       lista.length > 0 ? (lista.reduce((acc, l) => acc + Number(l.value || 0), 0) / lista.length).toFixed(1) : null;
 
-    // Sono e humor por dia. A chave é a data completa (antes era DD/MM e juntava o mesmo dia de anos diferentes);
-    // o humor do dia é a média dos check-ins, não só o último.
+    // Descobre a tag mais frequente nos check-ins de humor alto (>= 4)
+    const tagCount = {};
+    humores.filter((h) => Number(h.value || 0) >= 4).forEach((h) => {
+      parseMoodLog(h).tags.forEach((t) => {
+        tagCount[t] = (tagCount[t] || 0) + 1;
+      });
+    });
+    const bestTag = Object.entries(tagCount).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+
     const mapaMental = new Map();
     safeLogs
       .filter((l) => l.type === 'sono' || l.type === 'humor')
@@ -574,27 +873,42 @@ export default function Treino() {
     return {
       totalTreinos: treinos.length,
       treinosMesAtual: treinosMes,
+      treinosSemana: treinos7d,
       ultimoPeso: (porMedida.Peso || [])[0] || null,
       historicoPorMedida: porMedida,
       chartEvolutionData: evolucao,
       mediaSono7Dias: media(sonos.slice(0, 7)),
       mediaHumorRecente: media(humores.slice(0, 7)),
       ultimoSono: sonos[0] || null,
-      mentalChartData: mentalData
+      mentalChartData: mentalData,
+      topPositiveTag: bestTag
     };
   }, [healthLogs, selectedMetricChart]);
 
-  const filteredLogs = useMemo(() => {
+  // Agrupamento dos logs filtrados por dia (Hoje / Ontem / DD/MM/AAAA)
+  const groupedLogs = useMemo(() => {
     const query = norm(searchHistory);
-    return (healthLogs || [])
+    const filtered = (healthLogs || [])
       .filter((log) => {
         let matchType = true;
         if (activeFilter === 'mental_all') matchType = log.type === 'sono' || log.type === 'humor';
         else if (activeFilter !== 'todos') matchType = log.type === activeFilter;
-        const matchQuery = !query || norm(log.title).includes(query);
+        const matchQuery = !query || norm(log.title).includes(query) || norm(log.type).includes(query);
         return matchType && matchQuery;
       })
       .sort(porDataDesc);
+
+    const groups = new Map();
+    filtered.forEach((log) => {
+      const iso = diaISO(new Date(log.created_at || log.date));
+      if (!groups.has(iso)) groups.set(iso, []);
+      groups.get(iso).push(log);
+    });
+
+    return {
+      total: filtered.length,
+      entries: Array.from(groups.entries())
+    };
   }, [healthLogs, activeFilter, searchHistory]);
 
   /* -------------------------------- Render -------------------------------- */
@@ -660,8 +974,8 @@ export default function Treino() {
 
           {activeTab === 'fisico' ? (
             <div className="grid grid-cols-3 gap-2.5 w-full sm:w-auto">
-              <Kpi gradient="from-cyan-500/10" border="border-cyan-500/20" label="No Mês" value={<>{treinosMesAtual} <span className="text-[10px] text-slate-400 font-sans">treinos</span></>} />
-              <Kpi gradient="from-indigo-500/10" border="border-indigo-500/20" label="Total" value={totalTreinos} />
+              <Kpi gradient="from-amber-500/15" border="border-amber-500/25" label="Últ. 7 dias" valueClass="text-amber-300" value={<span className="inline-flex items-center gap-1"><Flame size={13} />{treinosSemana}</span>} />
+              <Kpi gradient="from-cyan-500/10" border="border-cyan-500/20" label="No Mês" value={<>{treinosMesAtual} <span className="text-[10px] text-slate-400 font-sans">/ {totalTreinos}</span></>} />
               <Kpi gradient="from-emerald-500/10" border="border-emerald-500/20" label="Peso" valueClass="text-emerald-400" value={ultimoPeso ? `${ultimoPeso.value}${ultimoPeso.unit ?? 'kg'}` : '--'} />
             </div>
           ) : (
@@ -891,13 +1205,22 @@ export default function Treino() {
                     Descanso entre Séries
                   </span>
                   {restRunning && (
-                    <button
-                      type="button"
-                      onClick={resetRestTimer}
-                      className="text-[11px] font-bold text-rose-400 hover:text-rose-300 flex items-center gap-1 bg-rose-500/10 px-2.5 py-1 rounded-lg border border-rose-500/20"
-                    >
-                      <RotateCcw size={12} /> Zerar
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => addRestSeconds(15)}
+                        className="text-[11px] font-mono font-bold text-cyan-300 hover:text-white bg-cyan-500/15 px-2.5 py-1 rounded-lg border border-cyan-500/30"
+                      >
+                        +15s
+                      </button>
+                      <button
+                        type="button"
+                        onClick={resetRestTimer}
+                        className="text-[11px] font-bold text-rose-400 hover:text-rose-300 flex items-center gap-1 bg-rose-500/10 px-2.5 py-1 rounded-lg border border-rose-500/20"
+                      >
+                        <RotateCcw size={12} /> Zerar
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -1033,10 +1356,17 @@ export default function Treino() {
                     const exerciciosDaFicha = ficha.exercicios || [];
                     const doneCount = exerciciosDaFicha.filter((ex, idx) => checkedExercises[`${ficha.id}-${ex.id || idx}`]).length;
                     const totalEx = exerciciosDaFicha.length;
+                    const progressPct = totalEx > 0 ? Math.round((doneCount / totalEx) * 100) : 0;
                     const concluindo = savingKey === `concluir-${ficha.id}`;
 
                     return (
-                      <div key={ficha.id} className={`bg-black/30 border rounded-2xl transition-all duration-200 ${isExpanded ? 'border-cyan-500/40 shadow-lg shadow-cyan-500/5' : 'border-white/10 hover:border-white/20'}`}>
+                      <div key={ficha.id} className={`bg-black/30 border rounded-2xl transition-all duration-200 overflow-hidden ${isExpanded ? 'border-cyan-500/40 shadow-lg shadow-cyan-500/5' : 'border-white/10 hover:border-white/20'}`}>
+                        {doneCount > 0 && (
+                          <div className="w-full h-1 bg-black/50">
+                            <div className="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-300" style={{ width: `${progressPct}%` }} />
+                          </div>
+                        )}
+
                         <div className="p-4 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
                           <div
                             className="cursor-pointer flex-1 min-w-0"
@@ -1072,7 +1402,7 @@ export default function Treino() {
                                   </span>
                                   {doneCount > 0 && (
                                     <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
-                                      {doneCount}/{totalEx} concluídos
+                                      {doneCount}/{totalEx} ({progressPct}%)
                                     </span>
                                   )}
                                 </div>
@@ -1322,12 +1652,26 @@ export default function Treino() {
 
           {activeTab === 'mental' ? (
             <div className="bg-gradient-to-b from-white/10 to-white/5 border border-white/10 p-5 sm:p-6 rounded-3xl backdrop-blur-xl shadow-2xl flex flex-col gap-4">
-              <div className="border-b border-white/10 pb-4">
-                <h2 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
-                  <Brain size={18} className="text-purple-400" /> Correlação: Horas de Sono vs. Humor Diário
-                </h2>
-                <p className="text-[11px] text-slate-400">Impacto da recuperação noturna na sua energia e foco</p>
+              <div className="border-b border-white/10 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                    <Brain size={18} className="text-purple-400" /> Correlação: Horas de Sono vs. Humor Diário
+                  </h2>
+                  <p className="text-[11px] text-slate-400">Impacto da recuperação noturna na sua energia e foco</p>
+                </div>
+                {topPositiveTag && (
+                  <span className="text-[10px] font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-1 rounded-xl self-start sm:self-auto">
+                    Melhor gatilho: #{topPositiveTag}
+                  </span>
+                )}
               </div>
+
+              {mediaSono7Dias && Number(mediaSono7Dias) < 6.5 && (
+                <div className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/25 rounded-xl px-3.5 py-2.5 flex items-center gap-2">
+                  <AlertCircle size={15} className="text-amber-400 shrink-0" />
+                  Sua média recente de sono ({mediaSono7Dias}h) está abaixo de 6.5h — priorize recuperação para manter o foco.
+                </div>
+              )}
 
               <div className="h-56 sm:h-64 w-full">
                 {mentalChartData.length === 0 ? (
@@ -1401,14 +1745,19 @@ export default function Treino() {
             </div>
           )}
 
-          {/* HISTÓRICO */}
-          <div className="bg-gradient-to-b from-white/10 to-white/5 border border-white/10 p-5 sm:p-7 rounded-3xl backdrop-blur-xl shadow-2xl flex flex-col min-h-[500px] max-h-[780px]">
+          {/* HISTÓRICO AGRUPADO POR DIA */}
+          <div className="bg-gradient-to-b from-white/10 to-white/5 border border-white/10 p-5 sm:p-7 rounded-3xl backdrop-blur-xl shadow-2xl flex flex-col min-h-[500px] max-h-[820px]">
 
             <div className="flex flex-col gap-3.5 mb-5 border-b border-white/10 pb-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                  <Calendar size={18} className="text-indigo-400" /> Histórico de Registros
-                </h2>
+                <div className="flex items-center gap-2.5">
+                  <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                    <Calendar size={18} className="text-indigo-400" /> Histórico de Registros
+                  </h2>
+                  <span className="text-[10px] font-bold text-slate-400 bg-white/5 px-2 py-0.5 rounded-full border border-white/10">
+                    {groupedLogs.total}
+                  </span>
+                </div>
 
                 <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-1 sm:pb-0">
                   {FILTROS_HISTORICO.map((f) => (
@@ -1432,7 +1781,7 @@ export default function Treino() {
                   aria-label="Buscar no histórico"
                   value={searchHistory}
                   onChange={(e) => setSearchHistory(e.target.value)}
-                  placeholder="Buscar por treino, qualidade do sono, humor ou medida..."
+                  placeholder="Buscar por treino, qualidade do sono, tag ou medida..."
                   className="w-full bg-black/40 border border-white/10 rounded-xl pl-9 pr-8 py-2 text-base sm:text-sm text-slate-200 focus:outline-none focus:border-cyan-500/50 placeholder:text-slate-500"
                 />
                 {searchHistory && (
@@ -1443,8 +1792,8 @@ export default function Treino() {
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto space-y-3 custom-scrollbar pr-1 sm:pr-2">
-              {filteredLogs.length === 0 ? (
+            <div className="flex-1 overflow-y-auto space-y-5 custom-scrollbar pr-1 sm:pr-2">
+              {groupedLogs.entries.length === 0 ? (
                 <div className="h-64 flex flex-col items-center justify-center text-slate-500 gap-3">
                   <div className="p-4 bg-black/20 rounded-full border border-white/5">
                     <Calendar size={32} className="opacity-40" />
@@ -1452,57 +1801,33 @@ export default function Treino() {
                   <p className="text-xs sm:text-sm font-medium">Nenhum registro encontrado para este filtro.</p>
                 </div>
               ) : (
-                filteredLogs.map((log) => {
-                  const style = TAG_CONFIG[log.type] || TAG_CONFIG.treino;
-                  const Icon = style.icon;
-                  const confirmLogKey = `log-${log.id}`;
-                  const isConfirming = confirmDeleteId === confirmLogKey;
-
-                  const titulo = log.title || '';
-                  const hasDetails = titulo.includes(': ');
-                  const mainTitle = hasDetails ? titulo.split(': ')[0] : titulo;
-                  const details = hasDetails ? titulo.substring(titulo.indexOf(': ') + 2) : '';
-
-                  return (
-                    <div key={log.id} className="flex flex-col sm:flex-row sm:items-center justify-between p-4 bg-black/30 border border-white/10 rounded-2xl hover:border-white/20 hover:bg-white/5 transition-all gap-3">
-
-                      <div className="flex items-start sm:items-center gap-3.5 flex-1 min-w-0">
-                        <span className={`flex items-center justify-center w-11 h-11 rounded-xl border shrink-0 ${style.bg} ${style.border} ${style.text}`}>
-                          <Icon size={20} />
-                        </span>
-                        <div className="flex-1 min-w-0 overflow-hidden">
-                          <h4 className="text-white text-sm font-bold leading-snug truncate">{mainTitle}</h4>
-                          {details && (
-                            <p className="text-slate-400 text-[11px] mt-1 line-clamp-2 leading-relaxed">{details}</p>
-                          )}
-                          <div className="flex items-center gap-2 mt-2 flex-wrap">
-                            <span className="flex items-center gap-1 text-[10px] font-medium text-slate-400 bg-white/5 px-2 py-0.5 rounded-md border border-white/5">
-                              <Calendar size={10} /> {formatDateToBR(log.created_at || log.date)}
-                            </span>
-                            <span className={`text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${style.bg} ${style.text} ${style.border}`}>
-                              {log.type}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between sm:justify-end gap-2.5 pt-3 sm:pt-0 border-t border-white/5 sm:border-0 shrink-0">
-                        {log.value != null && (
-                          <div className={`font-mono text-xs sm:text-sm font-bold px-3 py-1.5 rounded-xl border flex items-baseline gap-1 ${style.bg} ${style.text} ${style.border}`}>
-                            {log.value} {log.unit && <span className="text-[10px] uppercase font-semibold opacity-80">{log.unit}</span>}
-                          </div>
-                        )}
-
-                        <DeleteButton
-                          confirming={isConfirming}
-                          onClick={() => triggerSafeDelete(confirmLogKey, () => deleteHealthLog(log.id), 'Não foi possível excluir o registro.')}
-                          title="Excluir registro"
-                          className="p-2 text-xs"
-                        />
-                      </div>
+                groupedLogs.entries.map(([isoDate, dayLogs]) => (
+                  <div key={isoDate} className="space-y-2.5">
+                    <div className="flex items-center gap-2 px-1">
+                      <Calendar size={12} className="text-indigo-400" />
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                        {formatDayGroupLabel(isoDate)}
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-500">({dayLogs.length})</span>
+                      <div className="flex-1 h-px bg-white/5" />
                     </div>
-                  );
-                })
+
+                    {dayLogs.map((log) => (
+                      <HistoryLogCard
+                        key={log.id}
+                        log={log}
+                        isConfirming={confirmDeleteId === `log-${log.id}`}
+                        onDelete={() =>
+                          triggerSafeDelete(
+                            `log-${log.id}`,
+                            () => deleteHealthLog(log.id),
+                            'Não foi possível excluir o registro.'
+                          )
+                        }
+                      />
+                    ))}
+                  </div>
+                ))
               )}
             </div>
           </div>

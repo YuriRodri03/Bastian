@@ -12,15 +12,19 @@ import {
   unmaskCurrency,
   getTodayFormatted,
   normalizeDateISO,
+  formatDateToBR,
+  diffDaysISO,
   addMonthsToDate,
   parseFaturaDescription,
-  serializeFaturaDescription
+  serializeFaturaDescription,
+  attachBaixaMeta
 } from '../utils/financeUtils';
 import {
   Wallet, Plus, Minus, ArrowUpRight, Tag, Trash2, Pencil, X,
   PieChart as PieChartIcon, TrendingUp, TrendingDown, Calendar,
   Clock, CheckCircle2, Filter, CreditCard, RefreshCw, Coins,
-  Eye, EyeOff, Sparkles, PiggyBank, Landmark as Bank, Search, Repeat
+  Eye, EyeOff, Sparkles, PiggyBank, Landmark as Bank, Search, Repeat,
+  AlertTriangle
 } from 'lucide-react';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 
@@ -81,7 +85,6 @@ const SummaryCard = ({
 );
 
 const FaturaModal = ({ transaction, items, hideValues, onClose }) => {
-  // Fecha com Esc e trava o scroll da página enquanto o modal estiver aberto
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && onClose();
     document.addEventListener('keydown', onKey);
@@ -93,7 +96,9 @@ const FaturaModal = ({ transaction, items, hideValues, onClose }) => {
     };
   }, [onClose]);
 
-  const { mainTitle } = parseFaturaDescription(transaction.description, transaction.category);
+  const { mainTitle, baixa } = parseFaturaDescription(transaction.description, transaction.category);
+  const somaItens = sumCents(items) / 100;
+  const difSoma = items.length > 0 ? Number(transaction.amount) - somaItens : 0;
 
   return (
     <div
@@ -126,21 +131,66 @@ const FaturaModal = ({ transaction, items, hideValues, onClose }) => {
         </div>
 
         <div className="flex-1 overflow-y-auto custom-scrollbar pr-2 space-y-3">
-          {items.length === 0 && (
-            <p className="text-sm text-slate-500 text-center py-6">Esta fatura não tem itens detalhados.</p>
-          )}
-          {items.map((item, idx) => (
-            <div key={item.id ?? idx} className="flex justify-between items-center bg-white/5 border border-white/5 p-3.5 rounded-xl">
-              <span className="text-sm font-semibold text-slate-200">{item.nome}</span>
+          {items.length === 0 ? (
+            <div className="flex justify-between items-center bg-white/5 border border-white/5 p-4 rounded-xl">
+              <span className="text-sm font-semibold text-slate-300">{mainTitle} (Valor fechado)</span>
               <span className="text-sm font-mono font-bold text-cyan-400">
-                <Money value={item.valor} hide={hideValues} />
+                <Money value={transaction.amount} hide={hideValues} />
               </span>
             </div>
-          ))}
+          ) : (
+            items.map((item, idx) => (
+              <div key={item.id ?? idx} className="flex justify-between items-center bg-white/5 border border-white/5 p-3.5 rounded-xl">
+                <span className="text-sm font-semibold text-slate-200">{item.nome}</span>
+                <span className="text-sm font-mono font-bold text-cyan-400">
+                  <Money value={item.valor} hide={hideValues} />
+                </span>
+              </div>
+            ))
+          )}
+
+          {/* Resumo de juros, multa ou renegociação aplicada na fatura */}
+          {(baixa || Math.abs(difSoma) > 0.01) && (
+            <div className="mt-3 p-3.5 rounded-xl bg-black/40 border border-white/10 space-y-1.5 text-xs">
+              {baixa?.origDate && (
+                <div className="flex justify-between text-slate-400">
+                  <span>Vencimento original:</span>
+                  <span className="font-mono text-slate-200">{formatDateToBR(baixa.origDate)}</span>
+                </div>
+              )}
+              {baixa?.origAmt != null && (
+                <div className="flex justify-between text-slate-400">
+                  <span>Valor original:</span>
+                  <span className="font-mono text-slate-200"><Money value={baixa.origAmt} hide={hideValues} /></span>
+                </div>
+              )}
+              {baixa?.juros > 0 && (
+                <div className="flex justify-between text-rose-300 font-semibold">
+                  <span>Juros / Multa:</span>
+                  <span className="font-mono">+ <Money value={baixa.juros} hide={hideValues} /></span>
+                </div>
+              )}
+              {baixa?.desconto > 0 && (
+                <div className="flex justify-between text-cyan-300 font-semibold">
+                  <span>Desconto / Renegociação:</span>
+                  <span className="font-mono">- <Money value={baixa.desconto} hide={hideValues} /></span>
+                </div>
+              )}
+              {!baixa && Math.abs(difSoma) > 0.01 && (
+                <div className="flex justify-between text-amber-300 font-semibold">
+                  <span>Ajuste / Renegociação sobre itens:</span>
+                  <span className="font-mono">{difSoma > 0 ? '+ ' : ''}<Money value={difSoma} hide={hideValues} /></span>
+                </div>
+              )}
+              {baixa?.motivo && (
+                <p className="text-[11px] text-slate-400 pt-1 border-t border-white/5 italic">"{baixa.motivo}"</p>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="mt-6 pt-5 border-t border-white/10 flex justify-between items-center shrink-0">
-          <span className="text-sm font-bold text-slate-400 uppercase tracking-widest">Total Consolidado</span>
+          <span className="text-sm font-bold text-slate-400 uppercase tracking-widest">Total Pago / Consolidado</span>
           <span className="text-xl sm:text-2xl font-mono font-bold text-white">
             <Money value={transaction.amount} hide={hideValues} />
           </span>
@@ -150,33 +200,296 @@ const FaturaModal = ({ transaction, items, hideValues, onClose }) => {
   );
 };
 
-const TransactionRow = ({ t, hideValues, isConfirmingDelete, onEdit, onToggle, onDelete, onOpenFatura }) => {
-  const isPendente = (t.status || 'pago') === 'pendente';
-  const isReceita = t.type === 'receita';
-  const isRendimento = t.category === 'Rendimento de Investimento';
-  const { isFaturaCartao, mainTitle, items } = parseFaturaDescription(t.description, t.category);
+/* ------------------------------------------------------------------ */
+/* Modal de Liquidação / Baixa (Atraso, Juros, Multa ou Renegociação)  */
+/* ------------------------------------------------------------------ */
+
+const BaixaModal = ({ transaction, hideValues, onClose, onConfirm }) => {
+  const { mainTitle } = parseFaturaDescription(transaction.description, transaction.category);
+  const origDate = normalizeDateISO(transaction.date);
+  const origAmt = Number(transaction.amount) || 0;
+  const isReceita = transaction.type === 'receita';
+
+  const [payDate, setPayDate] = useState(getTodayFormatted());
+  const [juros, setJuros] = useState('');
+  const [desconto, setDesconto] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e) => e.key === 'Escape' && onClose();
+    document.addEventListener('keydown', onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [onClose]);
+
+  const jurosNum = unmaskCurrency(juros);
+  const descontoNum = unmaskCurrency(desconto);
+  const finalAmount = Math.max(0, Math.round((origAmt + jurosNum - descontoNum) * 100) / 100);
+  const diasAtraso = diffDaysISO(origDate, payDate);
+
+  const handleConfirm = async (e) => {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    try {
+      const teveAlteracao =
+        jurosNum > 0 ||
+        descontoNum > 0 ||
+        payDate !== origDate ||
+        motivo.trim().length > 0;
+
+      const baixaMeta = teveAlteracao
+        ? {
+            origDate,
+            origAmt,
+            juros: jurosNum,
+            desconto: descontoNum,
+            motivo: motivo.trim() || undefined
+          }
+        : null;
+
+      await onConfirm({
+        ...transaction,
+        amount: finalAmount,
+        date: payDate,
+        status: 'pago',
+        description: attachBaixaMeta(transaction.description, baixaMeta)
+      });
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
-    <div className={`group flex flex-col sm:flex-row sm:justify-between sm:items-center p-3 sm:p-4 bg-black/20 border rounded-xl sm:rounded-2xl transition-all duration-200 hover:shadow-lg ${isPendente ? 'border-amber-500/20 hover:border-amber-500/40 hover:bg-amber-500/5' : 'border-white/5 hover:border-white/10 hover:bg-white/5'}`}>
+    <div
+      className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center z-[100] p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Confirmar pagamento"
+    >
+      <form
+        onSubmit={handleConfirm}
+        className="bg-slate-900 border border-white/10 p-6 sm:p-7 rounded-3xl w-full max-w-md shadow-2xl flex flex-col max-h-[90vh] animate-in fade-in zoom-in duration-200"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex justify-between items-start mb-5 border-b border-white/10 pb-4">
+          <div className="min-w-0 pr-2">
+            <h3 className="text-lg font-bold text-white flex items-center gap-2">
+              <CheckCircle2 className="text-emerald-400 shrink-0" size={20} />
+              {isReceita ? 'Confirmar Recebimento' : 'Confirmar Pagamento'}
+            </h3>
+            <p className="text-xs text-slate-400 mt-1 truncate">{mainTitle}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar"
+            className="p-2 text-slate-400 hover:text-white hover:bg-white/10 rounded-xl transition-colors"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="space-y-4 overflow-y-auto custom-scrollbar pr-1">
+          {/* Resumo original */}
+          <div className="grid grid-cols-2 gap-3 bg-black/30 border border-white/5 rounded-2xl p-3.5 text-xs">
+            <div>
+              <span className="text-slate-400 block text-[10px] uppercase font-bold">Vencimento Original</span>
+              <span className="font-mono font-bold text-slate-200 text-sm">{formatDateToBR(origDate)}</span>
+            </div>
+            <div className="text-right">
+              <span className="text-slate-400 block text-[10px] uppercase font-bold">Valor Previsto</span>
+              <span className="font-mono font-bold text-white text-sm">
+                <Money value={origAmt} hide={hideValues} />
+              </span>
+            </div>
+          </div>
+
+          {/* Data efetiva */}
+          <div>
+            <label htmlFor="baixa-data" className={labelCls}>
+              Data Real do {isReceita ? 'Recebimento' : 'Pagamento'}
+            </label>
+            <input
+              id="baixa-data"
+              type="date"
+              required
+              value={payDate}
+              onChange={(e) => setPayDate(e.target.value)}
+              className={`${inputCls} [color-scheme:dark]`}
+            />
+            {diasAtraso > 0 && (
+              <p className="mt-1.5 text-[11px] font-semibold text-amber-300 flex items-center gap-1.5">
+                <AlertTriangle size={13} className="shrink-0" />
+                {diasAtraso} {diasAtraso === 1 ? 'dia' : 'dias'} após o vencimento original ({formatDateToBR(origDate)}).
+              </p>
+            )}
+          </div>
+
+          {/* Juros/Multa e Desconto/Renegociação */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="baixa-juros" className="block text-[11px] font-semibold text-rose-300/90 mb-1.5 uppercase tracking-wide">
+                Juros / Multa (+)
+              </label>
+              <input
+                id="baixa-juros"
+                type="text"
+                inputMode="numeric"
+                value={juros}
+                onChange={(e) => setJuros(formatCurrency(e.target.value))}
+                placeholder="R$ 0,00"
+                className={`${inputCls} font-mono placeholder:text-slate-600 focus:ring-rose-500/40`}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="baixa-desconto" className="block text-[11px] font-semibold text-cyan-300/90 mb-1.5 uppercase tracking-wide">
+                Desconto / Reneg. (-)
+              </label>
+              <input
+                id="baixa-desconto"
+                type="text"
+                inputMode="numeric"
+                value={desconto}
+                onChange={(e) => setDesconto(formatCurrency(e.target.value))}
+                placeholder="R$ 0,00"
+                className={`${inputCls} font-mono placeholder:text-slate-600 focus:ring-cyan-500/40`}
+              />
+            </div>
+          </div>
+
+          {/* Observação opcional */}
+          <div>
+            <label htmlFor="baixa-motivo" className={labelCls}>Observação (Opcional)</label>
+            <input
+              id="baixa-motivo"
+              type="text"
+              value={motivo}
+              onChange={(e) => setMotivo(e.target.value)}
+              placeholder="Ex: Acordo no cartão, multa de atraso..."
+              className={`${inputCls} placeholder:text-slate-600`}
+            />
+          </div>
+
+          {/* Total Final */}
+          <div className="flex justify-between items-center bg-emerald-500/10 border border-emerald-500/25 rounded-2xl p-4">
+            <span className="text-xs font-bold text-emerald-200 uppercase tracking-wider">
+              Valor Efetivo {isReceita ? 'Recebido' : 'Pago'}
+            </span>
+            <span className="text-xl font-mono font-bold text-emerald-300">
+              <Money value={finalAmount} hide={hideValues} />
+            </span>
+          </div>
+        </div>
+
+        <div className="mt-5 pt-4 border-t border-white/10 flex gap-2.5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-3 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-bold transition-colors"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="flex-1 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 disabled:opacity-60"
+          >
+            {saving ? <RefreshCw size={15} className="animate-spin" /> : <CheckCircle2 size={16} />}
+            {saving ? 'Confirmando...' : 'Confirmar Baixa'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+};
+
+const TransactionRow = ({ t, hideValues, isConfirmingDelete, onEdit, onRequestBaixa, onDelete, onOpenFatura }) => {
+  const isPendente = (t.status || 'pago') === 'pendente';
+  const isReceita = t.type === 'receita';
+  const isRendimentoCarteira = t.category === 'Rendimento de Investimento';
+  const isRendimentoCaixa = t.category === 'Rendimento em Caixa (CDI)';
+  const { isFaturaCartao, mainTitle, items, baixa } = parseFaturaDescription(t.description, t.category);
+
+  const diasVencido = isPendente ? diffDaysISO(normalizeDateISO(t.date), getTodayFormatted()) : 0;
+  const isAtrasada = isPendente && diasVencido > 0;
+  const diasAtrasoNoPagamento = baixa?.origDate ? diffDaysISO(baixa.origDate, normalizeDateISO(t.date)) : 0;
+
+  return (
+    <div className={`group flex flex-col sm:flex-row sm:justify-between sm:items-center p-3 sm:p-4 bg-black/20 border rounded-xl sm:rounded-2xl transition-all duration-200 hover:shadow-lg ${
+      isAtrasada
+        ? 'border-rose-500/35 hover:border-rose-500/60 bg-rose-500/5'
+        : isPendente
+          ? 'border-amber-500/20 hover:border-amber-500/40 hover:bg-amber-500/5'
+          : 'border-white/5 hover:border-white/10 hover:bg-white/5'
+    }`}>
       <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
-        <div className={`p-2.5 sm:p-3 rounded-lg sm:rounded-xl border flex items-center justify-center shadow-inner shrink-0 ${isPendente ? 'bg-amber-500/10 border-amber-500/20' : isReceita ? 'bg-emerald-500/10 border-emerald-500/20' : 'bg-rose-500/10 border-rose-500/20'}`}>
+        <div className={`p-2.5 sm:p-3 rounded-lg sm:rounded-xl border flex items-center justify-center shadow-inner shrink-0 ${
+          isAtrasada
+            ? 'bg-rose-500/15 border-rose-500/30'
+            : isPendente
+              ? 'bg-amber-500/10 border-amber-500/20'
+              : isReceita
+                ? 'bg-emerald-500/10 border-emerald-500/20'
+                : 'bg-rose-500/10 border-rose-500/20'
+        }`}>
           {getCategoryIcon(t.category)}
         </div>
 
         <div className="flex-1 min-w-0 overflow-hidden">
           <div className="text-sm font-bold text-slate-100 group-hover:text-white transition-colors truncate">{mainTitle}</div>
           <div className="flex items-center gap-1.5 sm:gap-2 mt-1 flex-wrap">
-            <span className="flex items-center gap-1 text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-1.5 sm:px-2 py-0.5 rounded-md bg-white/5 text-slate-400 border border-white/10 truncate max-w-[160px] sm:max-w-none">
+            <span className="flex items-center gap-1 text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-1.5 sm:px-2 py-0.5 rounded-md bg-white/5 text-slate-400 border border-white/10 truncate max-w-[175px] sm:max-w-none">
               <Tag size={9} className="shrink-0" /> <span className="truncate">{t.category}</span>
             </span>
-            {isRendimento && (
+
+            {isRendimentoCarteira && (
               <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-1.5 sm:px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                 Direto na Carteira
               </span>
             )}
-            {isPendente && (
+
+            {isRendimentoCaixa && (
+              <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-1.5 sm:px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                Direto no Caixa
+              </span>
+            )}
+
+            {isAtrasada && (
+              <span className="flex items-center gap-1 text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-1.5 sm:px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                <AlertTriangle size={10} /> Atrasada ({diasVencido}d)
+              </span>
+            )}
+
+            {isPendente && !isAtrasada && (
               <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-1.5 sm:px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-400 border border-amber-500/20 animate-pulse">
                 {isReceita ? 'A Receber' : 'A Pagar'}
+              </span>
+            )}
+
+            {!isPendente && diasAtrasoNoPagamento > 0 && (
+              <span className="text-[9px] sm:text-[10px] font-bold px-1.5 sm:px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-300 border border-amber-500/25">
+                Venc. {formatDateToBR(baixa.origDate).slice(0, 5)} ({diasAtrasoNoPagamento}d atraso)
+              </span>
+            )}
+
+            {!isPendente && baixa?.juros > 0 && (
+              <span className="text-[9px] sm:text-[10px] font-mono font-bold px-1.5 sm:px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                + {toBRL(baixa.juros)} juros
+              </span>
+            )}
+
+            {!isPendente && baixa?.desconto > 0 && (
+              <span className="text-[9px] sm:text-[10px] font-mono font-bold px-1.5 sm:px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                - {toBRL(baixa.desconto)} reneg.
               </span>
             )}
           </div>
@@ -184,7 +497,7 @@ const TransactionRow = ({ t, hideValues, isConfirmingDelete, onEdit, onToggle, o
       </div>
 
       <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-4 w-full sm:w-auto mt-3 sm:mt-0 pt-3 sm:pt-0 border-t border-white/5 sm:border-0 shrink-0">
-        <div className={`font-mono font-bold text-base sm:text-lg tracking-tight ${isPendente ? 'text-amber-400/80' : isReceita ? 'text-emerald-400' : 'text-slate-200'}`}>
+        <div className={`font-mono font-bold text-base sm:text-lg tracking-tight ${isAtrasada ? 'text-rose-400' : isPendente ? 'text-amber-400/80' : isReceita ? 'text-emerald-400' : 'text-slate-200'}`}>
           <Money value={t.amount} prefix={isReceita ? '+ ' : '- '} hide={hideValues} />
         </div>
 
@@ -205,8 +518,8 @@ const TransactionRow = ({ t, hideValues, isConfirmingDelete, onEdit, onToggle, o
           {isPendente && (
             <button
               type="button"
-              onClick={() => onToggle(t.id)}
-              title="Dar Baixa"
+              onClick={() => onRequestBaixa(t)}
+              title="Dar Baixa (com data, juros ou renegociação)"
               aria-label="Dar baixa"
               className="flex items-center justify-center p-1.5 sm:p-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 rounded-lg transition-all border border-emerald-500/20"
             >
@@ -249,7 +562,7 @@ const TransactionRow = ({ t, hideValues, isConfirmingDelete, onEdit, onToggle, o
 /* ------------------------------------------------------------------ */
 
 export default function Financeiro() {
-  const { transactions, addTransaction, deleteTransaction, updateTransaction, toggleTransactionStatus, fetchTransactions, isLoading, error: storeError } = useFinanceStore();
+  const { transactions, addTransaction, deleteTransaction, updateTransaction, fetchTransactions, isLoading, error: storeError } = useFinanceStore();
   const formRef = useRef(null);
   const cartIdRef = useRef(0);
   const confirmTimerRef = useRef(null);
@@ -269,14 +582,16 @@ export default function Financeiro() {
   const [status, setStatus] = useState('pago');
   const [installments, setInstallments] = useState(1);
   const [editingId, setEditingId] = useState(null);
+  const [editingBaixaMeta, setEditingBaixaMeta] = useState(null);
   const [formError, setFormError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
-  // CARRINHO DE CARTÃO DE CRÉDITO
+  // CARRINHO DE CARTÃO DE CRÉDITO E MODAIS
   const [cartItems, setCartItems] = useState([]);
   const [cartItemName, setCartItemName] = useState('');
   const [cartItemValue, setCartItemValue] = useState('');
-  const [faturaModal, setFaturaModal] = useState(null); // { transaction, items } | null
+  const [faturaModal, setFaturaModal] = useState(null);
+  const [baixaModalTx, setBaixaModalTx] = useState(null);
 
   // ESTADOS GERAIS, PRIVACIDADE E FILTROS
   const [isProjected, setIsProjected] = useState(false);
@@ -323,7 +638,10 @@ export default function Financeiro() {
 
   const isCardCategory = category === CARD_CATEGORY;
   const isInvestmentCategory = category.includes('Investimento');
-  const amountLocked = isCardCategory && cartItems.length > 0;
+  const cartSum = sumCents(cartItems) / 100;
+  const amountDiffFromCart = isCardCategory && cartItems.length > 0 && amount
+    ? Math.round((unmaskCurrency(amount) - cartSum) * 100) / 100
+    : 0;
 
   /* ----------------------------- Handlers ----------------------------- */
 
@@ -332,7 +650,6 @@ export default function Financeiro() {
     setAmount(cents > 0 ? formatCurrency(String(cents)) : '');
   };
 
-  // Troca de tipo; atalhos de investimento passam a categoria pré-definida
   const handleSelectType = (newType, presetCategory = null) => {
     setType(newType);
     setCategory(presetCategory ?? (newType === 'receita' ? CATEGORIAS_RECEITA[0] : CATEGORIAS_DESPESA[0]));
@@ -340,7 +657,6 @@ export default function Financeiro() {
     setFormError('');
   };
 
-  // Sair de "Cartão de Crédito" descarta o carrinho para não vazar itens antigos
   const handleCategoryChange = (newCategory) => {
     setCategory(newCategory);
     if (newCategory !== CARD_CATEGORY) setCartItems([]);
@@ -377,6 +693,7 @@ export default function Financeiro() {
 
   const resetForm = () => {
     setEditingId(null);
+    setEditingBaixaMeta(null);
     setAmount('');
     setDescription('');
     setType('receita');
@@ -399,19 +716,22 @@ export default function Financeiro() {
     if (isCardCategory && cartItems.length > 0 && !baseDescription) {
       baseDescription = 'Fatura Cartão de Crédito';
     }
+    if (category === 'Rendimento em Caixa (CDI)' && !baseDescription) {
+      baseDescription = 'Rendimento CDI em Conta';
+    }
 
     if (!numericAmount) return setFormError('Informe um valor maior que zero.');
     if (!baseDescription) return setFormError(isInvestmentCategory ? 'Informe o nome do ativo.' : 'Informe uma descrição.');
 
-    // Consistência absoluta entre tipo e categoria de investimento
     const finalType =
-      category === 'Rendimento de Investimento' || category === 'Resgate de Investimento'
+      category === 'Rendimento de Investimento' ||
+      category === 'Resgate de Investimento' ||
+      category === 'Rendimento em Caixa (CDI)'
         ? 'receita'
         : category === 'Aporte de Investimento'
           ? 'despesa'
           : type;
 
-    // Só salva itens de fatura quando a categoria realmente é cartão
     const itemsToSave = isCardCategory ? cartItems : [];
 
     setIsSaving(true);
@@ -421,7 +741,12 @@ export default function Financeiro() {
         await updateTransaction({
           id: editingId,
           amount: numericAmount,
-          description: serializeFaturaDescription(baseDescription, category, itemsToSave),
+          description: serializeFaturaDescription(
+            baseDescription,
+            category,
+            itemsToSave,
+            status === 'pago' ? editingBaixaMeta : null
+          ),
           type: finalType,
           category,
           date,
@@ -455,10 +780,10 @@ export default function Financeiro() {
 
   const handleEdit = (t) => {
     setEditingId(t.id);
-    const { mainTitle, items } = parseFaturaDescription(t.description, t.category);
+    const { mainTitle, items, baixa } = parseFaturaDescription(t.description, t.category);
 
     setDescription(mainTitle);
-    // Garante id em todos os itens: sem id, remover um item apagaria todos
+    setEditingBaixaMeta(baixa || null);
     setCartItems((items || []).map((it, idx) => ({ ...it, id: it.id ?? `e${t.id}-${idx}` })));
 
     setAmount(formatCurrency(String(Math.round(Number(t.amount) * 100))));
@@ -474,7 +799,6 @@ export default function Financeiro() {
     }, 100);
   };
 
-  // Ações do extrato (excluir / dar baixa) lançam erro no store; sem este catch viravam rejeição não tratada
   const runAction = async (fn) => {
     setActionError('');
     try {
@@ -497,6 +821,7 @@ export default function Financeiro() {
   };
 
   const closeFatura = React.useCallback(() => setFaturaModal(null), []);
+  const closeBaixa = React.useCallback(() => setBaixaModalTx(null), []);
 
   /* ------------------------------ Render ------------------------------ */
 
@@ -594,7 +919,7 @@ export default function Financeiro() {
           iconBg="bg-emerald-500/10"
           value={<Money value={displayReceitas} hide={hideValues} />}
           valueClass="text-emerald-400"
-          footer="Exclui resgates de carteira"
+          footer="Inclui CDI do caixa"
           footerClass="font-medium text-slate-500"
         />
 
@@ -644,7 +969,7 @@ export default function Financeiro() {
 
       <div className="w-full max-w-7xl grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
 
-        {/* Coluna Esquerda: Formulário + Gráfico (sem sticky: a coluna é mais alta que a tela e o fim ficava inacessível) */}
+        {/* Coluna Esquerda: Formulário + Gráfico */}
         <div className="lg:col-span-1 flex flex-col gap-6">
 
           <div ref={formRef} className="bg-gradient-to-b from-white/10 to-white/5 border border-white/10 p-5 sm:p-7 rounded-2xl sm:rounded-3xl backdrop-blur-xl shadow-2xl scroll-mt-24">
@@ -689,37 +1014,55 @@ export default function Financeiro() {
                 </button>
               </div>
 
-              {/* Atalhos de investimento */}
-              <div className="grid grid-cols-2 gap-2">
+              {/* Atalhos rápidos: Aporte | Rendimento Carteira | Rendimento Caixa (CDI) */}
+              <div className="grid grid-cols-3 gap-1.5">
                 <button
                   type="button"
                   onClick={() => handleSelectType('despesa', 'Aporte de Investimento')}
-                  className={`py-2 px-2.5 rounded-xl text-[11px] font-bold border transition-all flex items-center justify-center gap-1.5 ${
+                  className={`py-2 px-2 rounded-xl text-[10px] sm:text-[11px] font-bold border transition-all flex items-center justify-center gap-1 ${
                     category === 'Aporte de Investimento'
                       ? 'bg-indigo-500/25 border-indigo-500/50 text-indigo-200 shadow-sm'
                       : 'bg-white/5 border-white/10 text-slate-400 hover:text-white hover:bg-white/10'
                   }`}
                   title="Tira do Saldo em Conta e soma no Total Investido"
                 >
-                  <PiggyBank size={13} className="text-indigo-400 shrink-0" /> Novo Aporte
+                  <PiggyBank size={12} className="text-indigo-400 shrink-0" /> Aporte
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSelectType('receita', 'Rendimento de Investimento')}
-                  className={`py-2 px-2.5 rounded-xl text-[11px] font-bold border transition-all flex items-center justify-center gap-1.5 ${
+                  className={`py-2 px-2 rounded-xl text-[10px] sm:text-[11px] font-bold border transition-all flex items-center justify-center gap-1 ${
                     category === 'Rendimento de Investimento'
                       ? 'bg-emerald-500/25 border-emerald-500/50 text-emerald-200 shadow-sm'
                       : 'bg-white/5 border-white/10 text-slate-400 hover:text-white hover:bg-white/10'
                   }`}
-                  title="Soma direto no Total Investido sem alterar o Saldo da Conta Corrente"
+                  title="Soma direto no Total Investido (Carteira)"
                 >
-                  <TrendingUp size={13} className="text-emerald-400 shrink-0" /> Rendimento Direto
+                  <TrendingUp size={12} className="text-emerald-400 shrink-0" /> Rend. Guardado
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectType('receita', 'Rendimento em Caixa (CDI)')}
+                  className={`py-2 px-2 rounded-xl text-[10px] sm:text-[11px] font-bold border transition-all flex items-center justify-center gap-1 ${
+                    category === 'Rendimento em Caixa (CDI)'
+                      ? 'bg-cyan-500/25 border-cyan-500/50 text-cyan-200 shadow-sm'
+                      : 'bg-white/5 border-white/10 text-slate-400 hover:text-white hover:bg-white/10'
+                  }`}
+                  title="Soma direto no Saldo em Conta (CDI do caixa atual)"
+                >
+                  <Coins size={12} className="text-cyan-400 shrink-0" /> CDI Caixa
                 </button>
               </div>
 
               {category === 'Rendimento de Investimento' && (
                 <div className="bg-emerald-500/10 border border-emerald-500/25 rounded-xl p-2.5 text-[11px] text-emerald-300 font-medium leading-relaxed">
-                  ✨ <strong>Direto na Carteira:</strong> Este rendimento será somado diretamente ao seu <strong>Total Investido</strong> (e ao ativo informado abaixo), sem precisar lançar um novo aporte depois.
+                  <strong>Direto na Carteira:</strong> Soma apenas no seu <strong>Total Investido</strong> (sem passar pelo Saldo em Conta).
+                </div>
+              )}
+
+              {category === 'Rendimento em Caixa (CDI)' && (
+                <div className="bg-cyan-500/10 border border-cyan-500/25 rounded-xl p-2.5 text-[11px] text-cyan-300 font-medium leading-relaxed">
+                  <strong>CDI no Caixa Atual:</strong> Soma diretamente no seu <strong>Saldo em Conta</strong> (sem alterar o Total Investido).
                 </div>
               )}
 
@@ -811,6 +1154,7 @@ export default function Financeiro() {
                     className={`${inputCls} placeholder:text-slate-600`}
                     placeholder={
                       isCardCategory ? 'Ex: Fatura Nubank (Opcional se usar carrinho)' :
+                      category === 'Rendimento em Caixa (CDI)' ? 'Ex: Rendimento CDI Nubank / Inter' :
                       isInvestmentCategory ? 'Use o mesmo nome do ativo da carteira (ex: Reserva CDB)' :
                       'Ex: Aluguel, Supermercado...'
                     }
@@ -827,10 +1171,14 @@ export default function Financeiro() {
                     inputMode="numeric"
                     value={amount}
                     onChange={handleAmountChange}
-                    readOnly={amountLocked}
-                    className={`${inputCls} font-mono placeholder:text-slate-600 ${amountLocked ? 'border-indigo-500/30 text-indigo-300 shadow-[0_0_10px_rgba(99,102,241,0.1)]' : ''}`}
+                    className={`${inputCls} font-mono placeholder:text-slate-600 ${Math.abs(amountDiffFromCart) > 0.01 ? 'border-amber-500/40 text-amber-300' : ''}`}
                     placeholder="R$ 0,00"
                   />
+                  {Math.abs(amountDiffFromCart) > 0.01 && (
+                    <p className="mt-1 text-[10px] text-amber-300/90 font-medium">
+                      Soma dos itens: {toBRL(cartSum)} (valor renegociado/ajustado)
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -849,7 +1197,9 @@ export default function Financeiro() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="fin-data" className={labelCls}>Data</label>
+                  <label htmlFor="fin-data" className={labelCls}>
+                    {status === 'pendente' ? 'Vencimento' : 'Data'}
+                  </label>
                   <input
                     id="fin-data"
                     type="date"
@@ -975,7 +1325,6 @@ export default function Financeiro() {
                     </PieChart>
                   </ResponsiveContainer>
 
-                  {/* Total no centro: HTML sobreposto, mais confiável que <text> solto dentro do PieChart */}
                   <div
                     className="pointer-events-none absolute inset-x-0 flex flex-col items-center"
                     style={{ top: '38%', transform: 'translateY(-50%)' }}
@@ -1082,7 +1431,7 @@ export default function Financeiro() {
                       hideValues={hideValues}
                       isConfirmingDelete={confirmDeleteId === t.id}
                       onEdit={handleEdit}
-                      onToggle={(id) => runAction(() => toggleTransactionStatus(id))}
+                      onRequestBaixa={(tx) => setBaixaModalTx(tx)}
                       onDelete={handleDeleteClick}
                       onOpenFatura={(transaction, items) => setFaturaModal({ transaction, items })}
                     />
@@ -1100,6 +1449,15 @@ export default function Financeiro() {
           items={faturaModal.items}
           hideValues={hideValues}
           onClose={closeFatura}
+        />
+      )}
+
+      {baixaModalTx && (
+        <BaixaModal
+          transaction={baixaModalTx}
+          hideValues={hideValues}
+          onClose={closeBaixa}
+          onConfirm={(updatedTx) => runAction(() => updateTransaction(updatedTx))}
         />
       )}
     </div>
