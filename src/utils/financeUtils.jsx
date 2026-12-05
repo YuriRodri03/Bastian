@@ -3,7 +3,8 @@ import React from 'react';
 import {
   Briefcase, GraduationCap, Laptop, PiggyBank, TrendingUp, Coins,
   Home, ShoppingCart, Utensils, Car, FileText, HeartPulse, BookOpen,
-  Tv, Smile, CreditCard, Landmark, Tag
+  Tv, Smile, CreditCard, Landmark, Tag,
+  Repeat, Users, ShoppingBag, RotateCcw, Gift
 } from 'lucide-react';
 
 /* ------------------------------------------------------------------ */
@@ -16,14 +17,20 @@ export const CATEGORIA_APORTE = 'Aporte de Investimento';
 export const CATEGORIA_RENDIMENTO = 'Rendimento de Investimento';
 export const CATEGORIA_RENDIMENTO_CAIXA = 'Rendimento em Caixa (CDI)';
 export const CATEGORIA_RESGATE = 'Resgate de Investimento';
+export const CATEGORIA_REEMBOLSO = 'Reembolso / Rateio';
 
 export const CATEGORIAS_RECEITA = [
   'Bolsa/Auxílio',
   'Salário',
+  'Mensalidade / Recorrência',
   'Freelance',
   CATEGORIA_RENDIMENTO_CAIXA,
   CATEGORIA_RENDIMENTO,
   CATEGORIA_RESGATE,
+  CATEGORIA_REEMBOLSO,
+  'Vendas',
+  'Cashback / Estorno',
+  'Presente / Ajuda',
   'Outros'
 ];
 
@@ -70,10 +77,15 @@ export const MESES = [
 const CATEGORY_ICONS = {
   'Salário': [Briefcase, 'text-emerald-400'],
   'Bolsa/Auxílio': [GraduationCap, 'text-cyan-400'],
+  'Mensalidade / Recorrência': [Repeat, 'text-violet-400'],
   'Freelance': [Laptop, 'text-indigo-400'],
   [CATEGORIA_RENDIMENTO_CAIXA]: [Coins, 'text-cyan-400'],
   [CATEGORIA_RENDIMENTO]: [TrendingUp, 'text-emerald-400'],
   [CATEGORIA_RESGATE]: [Landmark, 'text-teal-400'],
+  [CATEGORIA_REEMBOLSO]: [Users, 'text-sky-400'],
+  'Vendas': [ShoppingBag, 'text-amber-400'],
+  'Cashback / Estorno': [RotateCcw, 'text-lime-400'],
+  'Presente / Ajuda': [Gift, 'text-pink-400'],
   [CATEGORIA_APORTE]: [PiggyBank, 'text-emerald-400'],
   'Moradia': [Home, 'text-indigo-400'],
   'Mercado': [ShoppingCart, 'text-amber-400'],
