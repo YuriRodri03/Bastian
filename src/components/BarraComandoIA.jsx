@@ -11,6 +11,7 @@ import { useInboxStore } from '../store/useInboxStore';
 import { useKanbanStore } from '../store/useKanbanStore';
 import { useFitnessStore } from '../store/useFitnessStore';
 import { useChatStore } from '../store/useChatStore';
+import { useStageStore } from '../store/useStageStore';
 import { buscarNaWebComGemini } from '../services/webSearchService';
 
 import {
@@ -31,6 +32,13 @@ import {
 const PROCESSING_TIMEOUT_MS = 25000; // se a IA não responder, volta a ouvir
 const RESERVA_MINIMA = 300; // colchão mantido na sugestão de reserva
 const MUTACOES = new Set(['registrar_dado', 'alterar_dado', 'gerenciar_ficha_treino']);
+
+const CLIMA_PADRAO = {
+  nome: 'Fortaleza, CE',
+  latitude: -3.7172,
+  longitude: -38.5433,
+  timezone: 'America/Fortaleza'
+};
 
 const getLocalTodayISO = () => {
   const now = new Date();
@@ -75,7 +83,7 @@ const textoFinanca = (t) => parseFaturaDescription(t.description, t.category).ma
 const textoTitulo = (i) => i.title || '';
 
 // Encontra UM registro por id ou nome. Nunca "chuta": se não achar ou houver ambiguidade,
-// lança erro para a IA perguntar ao usuário (antes, apagava/alterava o primeiro que contivesse o texto).
+// lança erro para a IA perguntar ao usuário.
 const resolverRegistro = (lista, idOuTexto, getTexto, rotulo = 'registro') => {
   if (idOuTexto === undefined || idOuTexto === null || norm(idOuTexto) === '') {
     throw new Error(`Informe qual ${rotulo}.`);
@@ -110,7 +118,7 @@ const resolverCategoriaFinanceira = (categoria, tipo) => {
   return { category: 'Outros', type: tipo };
 };
 
-// Ações irreversíveis em massa exigem repetir o comando em até 60s (a IA pergunta ao usuário entre as duas)
+// Ações irreversíveis em massa exigem repetir o comando em até 60s
 const confirmacoesPendentes = new Map();
 const confirmarAcaoDestrutiva = (chave) => {
   const agora = Date.now();
@@ -142,16 +150,36 @@ const fetchJson = async (url, ms = 6000) => {
   }
 };
 
+const detectarIntencoesWeb = (termo) => {
+  const querCambio = /(d[oó]lar|euro|bitcoin|btc|moeda|cota[cç][aã]o|c[aâ]mbio|libra)/i.test(termo);
+  const querSelic = /(selic|juros|ipca|infla[cç][aã]o|cdi|copom|taxa)/i.test(termo);
+  const querClima = /(clima|tempo|chuva|chover|temperatura|graus|calor|previs[aã]o)/i.test(termo);
+  const especifica = querCambio || querSelic || querClima;
+  const querNoticias =
+    /(not[ií]cia|manchete|jornal|acontecendo|novidade|atualidade|mundo|pol[ií]tica|economia|esporte|jogo)/i.test(termo) || !especifica;
+  return { querCambio, querSelic, querClima, querNoticias, especifica };
+};
+
 const buscarCambio = async () => {
   const d = await fetchJson('https://economia.awesomeapi.com.br/last/USD-BRL,EUR-BRL,BTC-BRL');
   if (!d) return null;
-  const usd = Number(d.USDBRL?.bid || 0).toFixed(2);
+  const usd = Number(d.USDBRL?.bid || 0);
+  const usdVar = Number(d.USDBRL?.pctChange || 0);
+  const eur = Number(d.EURBRL?.bid || 0);
+  const eurVar = Number(d.EURBRL?.pctChange || 0);
+  const btc = Number(d.BTCBRL?.bid || 0);
+  const btcVar = Number(d.BTCBRL?.pctChange || 0);
   const variacao = d.USDBRL?.pctChange !== undefined ? ` (variação de ${d.USDBRL.pctChange}% hoje)` : '';
-  const eur = Number(d.EURBRL?.bid || 0).toFixed(2);
-  const btc = Number(d.BTCBRL?.bid || 0).toLocaleString('pt-BR');
+
   return {
-    texto: `Cotações comerciais agora: Dólar (USD) a R$ ${usd}${variacao}, Euro (EUR) a R$ ${eur} e Bitcoin (BTC) a R$ ${btc}.`,
-    fonte: 'AwesomeAPI Câmbio'
+    tipo: 'cambio',
+    texto: `Cotações comerciais agora: Dólar (USD) a R$ ${usd.toFixed(2)}${variacao}, Euro (EUR) a R$ ${eur.toFixed(2)} e Bitcoin (BTC) a R$ ${btc.toLocaleString('pt-BR')}.`,
+    fonte: 'AwesomeAPI Câmbio',
+    payload: [
+      { codigo: 'USD', nome: 'Dólar (USD)', valor: usd, variacao: usdVar },
+      { codigo: 'EUR', nome: 'Euro (EUR)', valor: eur, variacao: eurVar },
+      { codigo: 'BTC', nome: 'Bitcoin (BTC)', valor: btc, variacao: btcVar }
+    ]
   };
 };
 
@@ -159,20 +187,131 @@ const buscarSelic = async () => {
   const s = await fetchJson('https://api.bcb.gov.br/dados/serie/bcdata.sgs.432/dados/ultimos/1?formato=json');
   if (!s?.[0]?.valor) return null;
   return {
+    tipo: 'selic',
     texto: `Taxa Selic Meta atual (Banco Central): ${s[0].valor}% ao ano (data base: ${s[0].data}).`,
-    fonte: 'Banco Central do Brasil'
+    fonte: 'Banco Central do Brasil',
+    payload: { valor: s[0].valor, data: s[0].data }
   };
 };
 
-const buscarClima = async () => {
-  const c = await fetchJson(
-    'https://api.open-meteo.com/v1/forecast?latitude=-3.7172&longitude=-38.5433&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=America%2FFortaleza&forecast_days=1'
+// Extrai o nome da cidade a partir da consulta (ex.: "clima em São Paulo hoje" -> "São Paulo")
+const extrairCidadeDoClima = (consulta = '') => {
+  const limpa = String(consulta)
+    .replace(/[?!.,;]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // 1. Tenta capturar após preposições comuns ("em Sobral", "no Rio de Janeiro", "para Lisboa")
+  const matchPrep = limpa.match(/\b(?:em|no|na|para|de|do|da)\s+(.+)$/i);
+  let candidata = matchPrep ? matchPrep[1] : '';
+
+  // 2. Fallback: se não houve preposição (ex.: "clima Curitiba"), remove palavras de clima/tempo
+  if (!candidata) {
+    candidata = limpa.replace(
+      /\b(qual|como|esta|está|vai|o|a|os|as|clima|tempo|previs[aã]o|temperatura|graus|chuva|chover|calor|frio|hoje|amanh[aã]|agora|aqui|atualmente|semana|dia|noite|tarde|manh[aã]|por favor|me diga|pesquise|sobre)\b/gi,
+      ' '
+    );
+  }
+
+  // Remove termos temporais ou de preenchimento que costumam ficar no final da frase
+  candidata = candidata
+    .replace(/\b(hoje|amanh[aã]|agora|atualmente|aqui|essa semana|nesta semana|no momento|por favor|de hoje|de amanh[aã]|pra hoje|para hoje)\b.*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Ignora sobras curtas demais ou referências genéricas
+  if (candidata.length < 2 || /^(aqui|minha cidade|cidade|local)$/i.test(candidata)) {
+    return null;
+  }
+
+  return candidata;
+};
+
+const resolverLocalClima = async (consulta) => {
+  const cidade = extrairCidadeDoClima(consulta);
+  if (!cidade || norm(cidade) === 'fortaleza') return CLIMA_PADRAO;
+
+  const geo = await fetchJson(
+    `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cidade)}&count=5&language=pt&format=json`,
+    5000
   );
-  if (!c) return null;
-  const probChuva = c.daily?.precipitation_probability_max?.[0] ?? 0;
+
+  const resultados = geo?.results;
+  if (!Array.isArray(resultados) || resultados.length === 0) return CLIMA_PADRAO;
+
+  // Prioriza cidade brasileira em caso de nomes repetidos
+  const escolhido = resultados.find((r) => r.country_code === 'BR') || resultados[0];
+
+  const sufixo =
+    escolhido.country_code === 'BR'
+      ? escolhido.admin1 || 'Brasil'
+      : escolhido.country || escolhido.admin1 || '';
+
   return {
-    texto: `Clima agora em Fortaleza: ${c.current?.temperature_2m}°C (sensação térmica de ${c.current?.apparent_temperature}°C, umidade em ${c.current?.relative_humidity_2m}%). Para hoje: máxima de ${c.daily?.temperature_2m_max?.[0]}°C, mínima de ${c.daily?.temperature_2m_min?.[0]}°C e probabilidade de chuva de ${probChuva}%.`,
-    fonte: 'Open-Meteo Fortaleza'
+    nome: sufixo ? `${escolhido.name}, ${sufixo}` : escolhido.name,
+    latitude: escolhido.latitude,
+    longitude: escolhido.longitude,
+    timezone: escolhido.timezone || 'auto'
+  };
+};
+
+const buscarClima = async (consulta = '') => {
+  const local = await resolverLocalClima(consulta);
+
+  const url =
+    `https://api.open-meteo.com/v1/forecast` +
+    `?latitude=${local.latitude}&longitude=${local.longitude}` +
+    `&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation` +
+    `&hourly=temperature_2m,precipitation_probability` +
+    `&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max` +
+    `&timezone=${encodeURIComponent(local.timezone)}&forecast_days=2`;
+
+  const c = await fetchJson(url);
+  if (!c) return null;
+
+  const tempAtual = c.current?.temperature_2m;
+  const sensacao = c.current?.apparent_temperature;
+  const umidade = c.current?.relative_humidity_2m;
+  const probChuva = c.daily?.precipitation_probability_max?.[0] ?? 0;
+  const max = c.daily?.temperature_2m_max?.[0];
+  const min = c.daily?.temperature_2m_min?.[0];
+
+  // Usa o fuso retornado pela própria Open-Meteo para alinhar as próximas 6 horas da cidade consultada
+  const tzEfetivo = c.timezone || (local.timezone !== 'auto' ? local.timezone : 'America/Fortaleza');
+  let agoraLocal;
+  try {
+    agoraLocal = new Date()
+      .toLocaleString('sv-SE', { timeZone: tzEfetivo })
+      .slice(0, 13)
+      .replace(' ', 'T');
+  } catch {
+    agoraLocal = new Date().toISOString().slice(0, 13);
+  }
+
+  const times = c.hourly?.time || [];
+  const temps = c.hourly?.temperature_2m || [];
+  const probs = c.hourly?.precipitation_probability || [];
+  const startIdx = Math.max(0, times.findIndex((t) => t >= agoraLocal));
+  const previsaoHoraria = times.slice(startIdx, startIdx + 6).map((t, i) => ({
+    hora: `${t.slice(11, 13)}h`,
+    temp: Math.round(temps[startIdx + i] ?? tempAtual),
+    probChuva: probs[startIdx + i] ?? 0
+  }));
+
+  return {
+    tipo: 'clima',
+    texto: `Clima agora em ${local.nome}: ${tempAtual}°C (sensação térmica de ${sensacao}°C, umidade em ${umidade}%). Para hoje: máxima de ${max}°C, mínima de ${min}°C e probabilidade de chuva de ${probChuva}%.`,
+    fonte: `Open-Meteo (${local.nome})`,
+    payload: {
+      cidade: local.nome,
+      tempAtual,
+      sensacao,
+      umidade,
+      max,
+      min,
+      probChuva,
+      previsaoHoraria
+    }
   };
 };
 
@@ -186,8 +325,29 @@ const buscarNoticias = async (termo) => {
       : 'https://news.google.com/rss?hl=pt-BR&gl=BR&ceid=BR:pt-419';
 
   const data = await fetchJson(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`, 4000);
-  const manchetes = (data?.items || []).slice(0, 4).map((item, i) => `${i + 1}. ${item.title}`).join(' | ');
-  return manchetes ? { texto: `Principais manchetes recentes no Google Notícias: ${manchetes}`, fonte: 'Google News BR' } : null;
+  const rawItems = (data?.items || []).slice(0, 6);
+  if (rawItems.length === 0) return null;
+
+  const itens = rawItems.map((item) => {
+    const partes = String(item.title || '').split(' - ');
+    const fonteExtraida = partes.length > 1 ? partes.pop() : (item.author || 'Google News');
+    const tituloLimpo = partes.join(' - ') || item.title;
+    const dataPub = item.pubDate
+      ? new Date(item.pubDate.replace(' ', 'T')).toLocaleDateString('pt-BR', {
+          day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'
+        })
+      : '';
+
+    return { titulo: tituloLimpo, link: item.link, fonte: fonteExtraida, publicadoEm: dataPub };
+  });
+
+  const manchetes = rawItems.slice(0, 4).map((item, i) => `${i + 1}. ${item.title}`).join(' | ');
+  return {
+    tipo: 'noticias',
+    texto: `Principais manchetes recentes no Google Notícias: ${manchetes}`,
+    fonte: 'Google News BR',
+    payload: { itens }
+  };
 };
 
 const buscarWikipedia = async (consulta) => {
@@ -205,10 +365,42 @@ const buscarWikipedia = async (consulta) => {
       return `${item.title}: ${limpo}`;
     })
     .join(' | ');
-  return snippets ? { texto: `Dados de referência: ${snippets}`, fonte: 'Wikipedia PT' } : null;
+  return snippets ? { tipo: 'wiki', texto: `Dados de referência: ${snippets}`, fonte: 'Wikipedia PT' } : null;
 };
 
-const buscarNaWeb = async (consulta) => {
+// Abre o BastianStage com base nos dados estruturados retornados pelas APIs públicas
+const abrirStageWeb = (consulta, itensEncontrados = []) => {
+  const clima = itensEncontrados.find((r) => r.tipo === 'clima')?.payload;
+  const cambio = itensEncontrados.find((r) => r.tipo === 'cambio')?.payload;
+  const selic = itensEncontrados.find((r) => r.tipo === 'selic')?.payload;
+  const noticias = itensEncontrados.find((r) => r.tipo === 'noticias')?.payload;
+
+  const { openStage } = useStageStore.getState();
+
+  if (clima) {
+    openStage('clima', clima, `Clima · ${clima.cidade}`);
+  } else if (cambio || selic) {
+    openStage('mercado', { moedas: cambio || [], selic: selic || null }, 'Cotações & Indicadores');
+  } else if (noticias?.itens?.length > 0) {
+    openStage('noticias', noticias, `Notícias · ${consulta}`);
+  }
+};
+
+// Busca apenas as fontes com visualização no Stage (roda em paralelo com buscarNaWebComGemini)
+const buscarFontesVisuais = async (consulta) => {
+  const termo = consulta.toLowerCase().trim();
+  const { querCambio, querSelic, querClima, querNoticias } = detectarIntencoesWeb(termo);
+
+  const tarefas = [];
+  if (querCambio) tarefas.push(buscarCambio());
+  if (querSelic) tarefas.push(buscarSelic());
+  if (querClima) tarefas.push(buscarClima(consulta));
+  if (querNoticias) tarefas.push(buscarNoticias(termo));
+
+  return (await Promise.all(tarefas)).filter(Boolean);
+};
+
+const buscarNaWeb = async (consulta, visuaisJaBuscados = null) => {
   if (!consulta) return { status: 'erro', mensagem: 'Consulta vazia.' };
 
   const termo = consulta.toLowerCase().trim();
@@ -216,22 +408,13 @@ const buscarNaWeb = async (consulta) => {
     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
   });
 
-  const querCambio = /(d[oó]lar|euro|bitcoin|btc|moeda|cota[cç][aã]o|c[aâ]mbio|libra)/i.test(termo);
-  const querSelic = /(selic|juros|ipca|infla[cç][aã]o|cdi|copom|taxa)/i.test(termo);
-  const querClima = /(clima|tempo|chuva|chover|temperatura|graus|calor|previs[aã]o)/i.test(termo);
-  const especifica = querCambio || querSelic || querClima;
-  const querNoticias =
-    /(not[ií]cia|manchete|jornal|acontecendo|novidade|atualidade|mundo|pol[ií]tica|economia|esporte|jogo)/i.test(termo) || !especifica;
+  const { especifica } = detectarIntencoesWeb(termo);
+  const encontrados = visuaisJaBuscados ? [...visuaisJaBuscados] : await buscarFontesVisuais(consulta);
 
-  // Wikipedia só entra quando a pergunta não é cotação/juros/clima (antes poluía todas as respostas)
-  const tarefas = [];
-  if (querCambio) tarefas.push(buscarCambio());
-  if (querSelic) tarefas.push(buscarSelic());
-  if (querClima) tarefas.push(buscarClima());
-  if (querNoticias) tarefas.push(buscarNoticias(termo));
-  if (!especifica) tarefas.push(buscarWikipedia(consulta));
-
-  const encontrados = (await Promise.all(tarefas)).filter(Boolean);
+  if (!especifica) {
+    const wiki = await buscarWikipedia(consulta);
+    if (wiki) encontrados.push(wiki);
+  }
 
   if (encontrados.length === 0) {
     return {
@@ -241,6 +424,7 @@ const buscarNaWeb = async (consulta) => {
       fontes_consultadas: []
     };
   }
+
   return {
     status: 'sucesso',
     data_consulta: dataHoje,
@@ -305,7 +489,7 @@ const gerarRelatorioExecutivo = () => {
   const margemParaReserva = Math.max(0, saldoProjetadoFimDoMes - RESERVA_MINIMA);
   const r2 = (n) => Number((Number(n) || 0).toFixed(2));
 
-  // Pendências mais próximas primeiro (antes saíam as de 60 meses à frente, por causa da ordem decrescente)
+  // Pendências mais próximas primeiro
   const pendentes = transactions
     .filter((t) => (t.status || 'pago') === 'pendente')
     .map((t) => ({ t, data: t.date ? normalizeDateISO(t.date) : '' }))
@@ -499,7 +683,6 @@ const registrarDado = async (args, { exibirMensagem }) => {
     case 'receita':
     case 'ganho': {
       const tipoPedido = ['despesa', 'gasto'].includes(entidade) ? 'despesa' : 'receita';
-      // Antes, um valor não entendido virava lançamento de R$ 0,00
       if (valor <= 0) throw new Error('Valor inválido: informe um valor maior que zero.');
 
       const { category, type } = resolverCategoriaFinanceira(categoria, tipoPedido);
@@ -612,7 +795,6 @@ const alterarDado = async (args, { exibirMensagem }) => {
       }
       case 'financas': {
         const t = achar();
-        // toggle puro reabriria uma conta que já estava paga
         if ((t.status || 'pago') === 'pago') {
           return { status: 'sucesso', acao: 'ja_estava_paga', registro: textoFinanca(t) };
         }
@@ -724,7 +906,6 @@ const alterarDado = async (args, { exibirMensagem }) => {
         const statusNovo = norm(novos.status);
         await useFinanceStore.getState().updateTransaction({
           ...original,
-          // serializa de novo para NÃO apagar os itens de uma fatura ao trocar só o título
           description: serializeFaturaDescription(novoTitulo ? String(novoTitulo).trim() : mainTitle, category, items),
           amount,
           type,
@@ -757,9 +938,21 @@ const consultarDados = (args, { exibirMensagem }) => {
 
   const grupo = grupoDe(args.entidade);
   let recorte = relatorio;
-  if (grupo === 'financas') recorte = relatorio.resumo_financeiro;
-  else if (grupo === 'ficha' || grupo === 'saude') recorte = relatorio.saude_fitness;
-  else if (['agenda', 'inbox', 'kanban'].includes(grupo)) recorte = relatorio.produtividade;
+
+  if (grupo === 'financas') {
+    recorte = relatorio.resumo_financeiro;
+    useStageStore
+      .getState()
+      .openStage('financas_resumo', relatorio.resumo_financeiro, 'Resumo Financeiro');
+  } else if (grupo === 'ficha' || grupo === 'saude') {
+    recorte = relatorio.saude_fitness;
+  } else if (['agenda', 'inbox', 'kanban'].includes(grupo)) {
+    recorte = relatorio.produtividade;
+  } else {
+    useStageStore
+      .getState()
+      .openStage('financas_resumo', relatorio.resumo_financeiro, 'Visão Geral Financeira');
+  }
 
   return relatorio.aviso_dados ? { aviso_dados: relatorio.aviso_dados, ...recorte } : recorte;
 };
@@ -769,11 +962,24 @@ const executarFerramenta = async (name, args, ctx) => {
     case 'pesquisar_internet': {
       const consulta = String(args.consulta || args.query || '').trim();
       ctx.exibirMensagem(`🌐 Pesquisando na web: "${consulta}"...`);
-      // Primeiro o Google Search (Edge Function); se der limite de uso, erro ou resposta sem fontes, cai nas APIs públicas
       const profundidade = args.profundidade === 'rapida' ? 'rapida' : 'detalhada';
-      let resultado = await buscarNaWebComGemini(consulta, profundidade);
-      if (resultado.status !== 'sucesso') resultado = await buscarNaWeb(consulta);
-      if (resultado.fontes_consultadas?.length) ctx.exibirMensagem(`🌐 Fonte: ${resultado.fontes_consultadas[0]}`);
+
+      // Roda a Edge Function e as APIs estruturadas do Stage em paralelo
+      const [resultadoGemini, visuais] = await Promise.all([
+        buscarNaWebComGemini(consulta, profundidade),
+        buscarFontesVisuais(consulta)
+      ]);
+
+      abrirStageWeb(consulta, visuais);
+
+      let resultado = resultadoGemini;
+      if (resultado.status !== 'sucesso') {
+        resultado = await buscarNaWeb(consulta, visuais);
+      }
+
+      if (resultado.fontes_consultadas?.length) {
+        ctx.exibirMensagem(`🌐 Fonte: ${resultado.fontes_consultadas[0]}`);
+      }
       return resultado;
     }
     case 'gerenciar_ficha_treino':
@@ -885,7 +1091,6 @@ export default function BarraComandoIA() {
 
         if (analiseLocutor?.locutor === 'Visitante') {
           exibirMensagem(`👥 Voz externa detectada (${analiseLocutor.confianca}% similaridade)`);
-          // A trava real fica no código (ver aoReceberChamadaDeFuncao); este aviso só orienta a conversa
           liveConnectionRef.current.enviarComandoSilencioso(
             `[AVISO DO SENSOR ACÚSTICO: A fala anterior partiu de uma VOZ EXTERNA/VISITANTE (timbre ${analiseLocutor.pitchHz}Hz vs perfil do Yuri ${analiseLocutor.perfilPitchHz}Hz). Se a pessoa estiver falando com você, responda cordialmente como a um convidado do Yuri. O sistema BLOQUEIA registrar, alterar ou apagar dados por voz externa; apenas consultas e pesquisas funcionam. Se for conversa paralela que não é com você, ignore.]`
           );
@@ -898,14 +1103,10 @@ export default function BarraComandoIA() {
 
       const aoComecarFalar = () => {
         if (!ativa()) return;
-        // Só interrompe a IA quando ela está FALANDO. Durante 'processing' (ex.: uma pesquisa em andamento),
-        // qualquer ruído acionava interromperGeracao() e o servidor cancelava a chamada da ferramenta.
         if (aiStateRef.current === 'speaking') {
           audioManagerRef.current?.pararAudioAtual();
           liveConnectionRef.current?.interromperGeracao();
         }
-        // Em 'processing' o estado não muda: voltar para 'listening' faria o silêncio seguinte enviar
-        // forcarResposta(), que também interrompe o turno e cancela a ferramenta.
         if (aiStateRef.current !== 'processing') updateAiState('listening');
       };
 
@@ -957,15 +1158,12 @@ export default function BarraComandoIA() {
       };
 
       const conexao = new GeminiLiveConnection(aoReceberAudioDaIA, aoReceberTextoDaIA, aoReceberChamadaDeFuncao, {
-        // O usuário falou por cima da IA: para o áudio que ainda estava na fila
         onInterrupted: () => {
           if (ativa()) audioManagerRef.current?.pararAudioAtual();
         },
-        // O servidor cancelou a ferramenta em andamento: não há mais o que esperar, volta a ouvir
         onToolCancelled: () => {
           if (ativa() && aiStateRef.current === 'processing') updateAiState('listening');
         },
-        // A conexão caiu e não foi possível retomar a sessão: desliga de forma limpa e avisa
         onClose: () => {
           if (!ativa()) return;
           desligarSistema();
@@ -973,13 +1171,12 @@ export default function BarraComandoIA() {
         }
       });
       liveConnectionRef.current = conexao;
-      // Função (e não texto fixo): o snapshot é refeito se a sessão for retomada
       await conexao.conectar(() => JSON.stringify(gerarRelatorioExecutivo(), null, 2));
-      if (!ativa()) return; // desligarSistema já encerrou conexão e áudio
+      if (!ativa()) return;
 
       await audio.inicializar(aoCaptarSom, aoDetectarSilencio, aoComecarFalar);
       if (!ativa()) {
-        audio.parar(); // o desligar pode ter rodado antes de o microfone abrir
+        audio.parar();
         return;
       }
 
@@ -1006,7 +1203,7 @@ export default function BarraComandoIA() {
   };
 
   const desligarSistema = () => {
-    sessaoRef.current += 1; // invalida qualquer inicialização ou callback em andamento
+    sessaoRef.current += 1;
 
     if (audioManagerRef.current) { audioManagerRef.current.parar(); audioManagerRef.current = null; }
     if (liveConnectionRef.current) { liveConnectionRef.current.desconectar(); liveConnectionRef.current = null; }
