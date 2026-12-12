@@ -5,6 +5,8 @@ import { useFinanceStore } from '../store/useFinanceStore';
 import { useKanbanStore } from '../store/useKanbanStore';
 import { useInboxStore } from '../store/useInboxStore';
 import { normalizeDateISO, parseFaturaDescription } from '../utils/financeUtils';
+import AgendaTimeGrid from '../components/AgendaTimeGrid';
+import AgendaSidebar from '../components/AgendaSidebar';
 import {
   Calendar as CalendarIcon, CheckSquare, Target, Plus,
   ChevronLeft, ChevronRight, X, Trash2, Tag, Clock, Eye,
@@ -21,7 +23,6 @@ import { ptBR } from 'date-fns/locale';
 /* Constantes e helpers                                                */
 /* ------------------------------------------------------------------ */
 
-// ESTILOS SEMÂNTICOS POR CATEGORIA DE EVENTO
 const EVENT_CATEGORIES = {
   evento: { label: 'Evento / Compromisso', badge: 'bg-cyan-500/15 border-cyan-500 text-cyan-200', card: 'bg-cyan-500/10 border-cyan-500/20 hover:bg-cyan-500/15', dot: 'bg-cyan-400' },
   aula: { label: 'Aula / Estudo', badge: 'bg-purple-500/15 border-purple-500 text-purple-200', card: 'bg-purple-500/10 border-purple-500/20 hover:bg-purple-500/15', dot: 'bg-purple-400' },
@@ -52,11 +53,9 @@ const sortEventsByTime = (events = []) =>
     return a.time.localeCompare(b.time);
   });
 
-// Busca sem diferenciar acento nem maiúscula ("cartao" acha "Cartão")
 const norm = (s) =>
   String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
 
-// Agrupa uma lista por data (AAAA-MM-DD): o calendário consulta por dia em vez de filtrar a lista inteira 42 vezes
 const porData = (lista, getDate) => {
   const mapa = new Map();
   (lista || []).forEach((item) => {
@@ -70,8 +69,6 @@ const porData = (lista, getDate) => {
 
 const tituloTransacao = (t) => parseFaturaDescription(t.description, t.category).mainTitle;
 
-// Datas de um evento recorrente. Cada data parte da data INICIAL: acumular addMonths a partir do resultado
-// anterior fazia 31/01 virar 28/02, 28/03, 28/04... (o dia "encolhia" para sempre).
 const gerarDatasRecorrentes = (inicioISO, fimISO, tipo) => {
   const inicio = parseISO(inicioISO);
   const fim = parseISO(fimISO);
@@ -81,7 +78,7 @@ const gerarDatasRecorrentes = (inicioISO, fimISO, tipo) => {
   for (let i = 0; i <= MAX_RECORRENCIAS; i++) {
     const d = tipo === 'daily' ? addDays(inicio, i) : tipo === 'weekly' ? addWeeks(inicio, i) : addMonths(inicio, i);
     if (isAfter(d, fim)) return { datas, truncado: false };
-    if (i === MAX_RECORRENCIAS) return { datas, truncado: true }; // ainda havia datas, mas o limite foi atingido
+    if (i === MAX_RECORRENCIAS) return { datas, truncado: true };
     datas.push(format(d, 'yyyy-MM-dd'));
   }
   return { datas, truncado: false };
@@ -102,7 +99,6 @@ const TabButton = ({ active, onClick, icon, label }) => (
   </button>
 );
 
-// Exclusão em 2 toques. O arredondamento e o tamanho vêm do className de quem usa.
 const DeleteButton = ({
   confirming, onClick, title, confirmLabel = 'Confirmar?', iconSize = 16, className = '',
   confirmClassName = 'bg-rose-500 text-white px-3 animate-pulse',
@@ -143,6 +139,14 @@ export default function Agenda() {
   const [activeTab, setActiveTab] = useState('calendar');
   const [calendarMode, setCalendarMode] = useState('month');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // FILTROS DE CAMADAS E CATEGORIAS (SIDEBAR)
+  const [visibleCategories, setVisibleCategories] = useState({});
+  const [showFinanceLayer, setShowFinanceLayer] = useState(true);
+  const [showInboxLayer, setShowInboxLayer] = useState(true);
+
+  const toggleCategory = (key) =>
+    setVisibleCategories((prev) => ({ ...prev, [key]: prev[key] === false }));
 
   // INBOX
   const [newInboxTitle, setNewInboxTitle] = useState('');
@@ -193,8 +197,6 @@ export default function Agenda() {
 
   /* ------------------------ Erros e ações seguras ------------------------ */
 
-  // Os stores lançam erro quando a requisição falha. Sem este catch, viravam rejeições não tratadas
-  // e o usuário não via nada.
   const runAction = async (fn, mensagem = ERRO_PADRAO) => {
     try {
       setActionError('');
@@ -287,25 +289,31 @@ export default function Agenda() {
 
   const eventosPorDia = useMemo(() => porData(agendaItems, (i) => i.date), [agendaItems]);
   const tarefasPorDia = useMemo(() => porData(inboxTasks, (t) => t.date), [inboxTasks]);
-  // As transações podem estar salvas como AAAA-MM-DD ou DD/MM/AAAA: normaliza como o módulo financeiro faz
   const transacoesPorDia = useMemo(
     () => porData(transactions, (t) => (t.date ? normalizeDateISO(t.date) : null)),
     [transactions]
   );
 
   const eventosDoDia = (dataISO) => {
-    const lista = eventosPorDia.get(dataISO) || [];
+    const lista = (eventosPorDia.get(dataISO) || []).filter(
+      (e) => visibleCategories[e.category || 'evento'] !== false
+    );
     const filtrada = query ? lista.filter((e) => norm(`${e.title} ${e.category || ''}`).includes(query)) : lista;
     return sortEventsByTime(filtrada);
   };
 
   const transacoesDoDia = (dataISO) => {
+    if (!showFinanceLayer) return [];
     const lista = transacoesPorDia.get(dataISO) || [];
     return query ? lista.filter((t) => norm(tituloTransacao(t)).includes(query)) : lista;
   };
 
-  const tarefasPendentesDoDia = (dataISO) =>
-    (tarefasPorDia.get(dataISO) || []).filter((t) => !t.completed && (!query || norm(t.title).includes(query)));
+  const tarefasPendentesDoDia = (dataISO) => {
+    if (!showInboxLayer) return [];
+    return (tarefasPorDia.get(dataISO) || []).filter(
+      (t) => !t.completed && (!query || norm(t.title).includes(query))
+    );
+  };
 
   /* ----------------------------- Inbox diário ------------------------------ */
 
@@ -313,8 +321,6 @@ export default function Agenda() {
   const currentSelectedDateString = format(currentDate, 'yyyy-MM-dd');
   const visualizandoHoje = currentSelectedDateString === hojeISO;
 
-  // No dia de hoje, as tarefas pendentes de dias anteriores aparecem como "atrasadas"
-  // (antes sumiam da tela e só reapareciam navegando até a data original)
   const tarefasDoDiaSelecionado = useMemo(() => {
     const lista = inboxTasks || [];
     const doDia = lista.filter((t) => !t.date || t.date === currentSelectedDateString);
@@ -335,7 +341,7 @@ export default function Agenda() {
     const titulo = newInboxTitle.trim();
     if (!titulo) return;
     const ok = await runAction(() => addInboxTask(titulo, currentSelectedDateString), 'Não foi possível adicionar a tarefa.');
-    if (ok) setNewInboxTitle(''); // em caso de falha, o texto digitado fica no campo
+    if (ok) setNewInboxTitle('');
   };
 
   const handleStartEditInbox = (task) => {
@@ -350,7 +356,7 @@ export default function Agenda() {
     if (!mantemData) updates.date = editInboxDate || currentSelectedDateString;
 
     const ok = await runAction(() => updateInboxTask(taskId, updates), 'Não foi possível salvar a tarefa.');
-    if (ok) setEditingInboxId(null); // se falhar, continua em edição
+    if (ok) setEditingInboxId(null);
   };
 
   /* ------------------------------- Kanban --------------------------------- */
@@ -392,10 +398,15 @@ export default function Agenda() {
     setRecurrenceType('weekly');
   };
 
-  const abrirModalNovoEvento = (defaultDate = currentDate) => {
+  const abrirModalNovoEvento = (defaultDate = currentDate, defaultTime = '') => {
     setEditingId(null);
     setFormError('');
-    setNewItem({ title: '', date: format(defaultDate, 'yyyy-MM-dd'), time: '', category: 'evento' });
+    setNewItem({
+      title: '',
+      date: format(defaultDate, 'yyyy-MM-dd'),
+      time: defaultTime,
+      category: 'evento'
+    });
     setIsRecurring(false);
     setRecurrenceEndDate('');
     setIsModalOpen(true);
@@ -414,7 +425,6 @@ export default function Agenda() {
     setIsModalOpen(true);
   };
 
-  // Datas que serão criadas (pré-visualização e envio usam a mesma lista)
   const recorrencia = useMemo(() => {
     if (editingId || !isRecurring || !recurrenceEndDate || !newItem.date) return null;
     return gerarDatasRecorrentes(newItem.date, recurrenceEndDate, recurrenceType);
@@ -443,7 +453,7 @@ export default function Agenda() {
       else if (lote) await addAgendaItem(lote);
       else await addAgendaItem({ ...newItem, title: titulo });
 
-      fecharModalFormulario(); // só fecha se salvou (antes fechava mesmo com erro e o texto digitado se perdia)
+      fecharModalFormulario();
     } catch (erro) {
       console.error('Erro ao salvar o evento:', erro);
       setFormError('Não foi possível salvar o compromisso. Tente novamente.');
@@ -452,7 +462,6 @@ export default function Agenda() {
     }
   };
 
-  // Esc fecha os modais e a página não rola por baixo deles
   useEffect(() => {
     if (!isModalOpen && !selectedDayModal.isOpen) return undefined;
 
@@ -528,7 +537,7 @@ export default function Agenda() {
         </div>
       </div>
 
-      {/* AVISO DE ERRO (ações e carregamento) */}
+      {/* AVISO DE ERRO */}
       {erroVisivel && (
         <div
           role="alert"
@@ -559,31 +568,44 @@ export default function Agenda() {
           </button>
         )}
 
-        {/* NAVEGAÇÃO DE DATA */}
-        {(activeTab === 'calendar' || activeTab === 'inbox') && (
-          <div className="w-full flex flex-col md:flex-row justify-between items-center gap-4 bg-black/20 p-4 sm:p-5 border border-white/10 rounded-t-2xl sm:rounded-t-3xl transition-all">
-            <div className="flex flex-col sm:flex-row items-center gap-3 sm:gap-5 w-full md:w-auto">
-              <h2 className="text-lg sm:text-xl font-bold text-white capitalize text-center sm:text-left min-w-[200px] flex items-center justify-center sm:justify-start gap-2">
-                {activeTab === 'inbox' ? <><CheckSquare size={20} className="text-cyan-400" /> Tarefas do Dia</> : renderHeaderTitle()}
-              </h2>
+        {/* ================= ABA 1: CALENDÁRIO (SIDEBAR + GRADE) ================= */}
+        {activeTab === 'calendar' && (
+          <div className="flex gap-5 items-start w-full">
+            <AgendaSidebar
+              currentDate={currentDate}
+              onSelectDate={(d) => setCurrentDate(d)}
+              onNewEvent={abrirModalNovoEvento}
+              categories={EVENT_CATEGORIES}
+              visibleCategories={visibleCategories}
+              onToggleCategory={toggleCategory}
+              showFinance={showFinanceLayer}
+              onToggleFinance={() => setShowFinanceLayer((v) => !v)}
+              showInbox={showInboxLayer}
+              onToggleInbox={() => setShowInboxLayer((v) => !v)}
+            />
 
-              <div className="flex items-center justify-center gap-2 bg-white/5 p-1 rounded-xl border border-white/5 w-full sm:w-auto">
-                <button type="button" onClick={prevPeriod} aria-label="Período anterior" className="p-2 hover:bg-white/10 rounded-lg text-slate-300 transition-colors"><ChevronLeft size={18} /></button>
+            <div className="flex-1 min-w-0 flex flex-col">
+              {/* BARRA DE NAVEGAÇÃO DO CALENDÁRIO */}
+              <div className="w-full flex flex-col md:flex-row justify-between items-center gap-4 bg-black/20 p-4 sm:p-5 border border-white/10 rounded-t-2xl sm:rounded-t-3xl transition-all">
+                <div className="flex flex-col sm:flex-row items-center gap-3 sm:gap-5 w-full md:w-auto">
+                  <h2 className="text-lg sm:text-xl font-bold text-white capitalize text-center sm:text-left min-w-[200px] flex items-center justify-center sm:justify-start gap-2">
+                    {renderHeaderTitle()}
+                  </h2>
 
-                {activeTab === 'inbox' && (
-                  <span className="px-3 py-1 text-sm font-bold text-cyan-300 capitalize min-w-[90px] text-center tracking-wide">
-                    {format(currentDate, 'dd MMM', { locale: ptBR })}
-                  </span>
-                )}
+                  <div className="flex items-center justify-center gap-2 bg-white/5 p-1 rounded-xl border border-white/5 w-full sm:w-auto">
+                    <button type="button" onClick={prevPeriod} aria-label="Período anterior" className="p-2 hover:bg-white/10 rounded-lg text-slate-300 transition-colors">
+                      <ChevronLeft size={18} />
+                    </button>
+                    <button type="button" onClick={goToToday} className="px-4 py-1.5 text-xs font-bold bg-white/10 hover:bg-white/20 text-white rounded-lg transition-colors">
+                      Hoje
+                    </button>
+                    <button type="button" onClick={nextPeriod} aria-label="Próximo período" className="p-2 hover:bg-white/10 rounded-lg text-slate-300 transition-colors">
+                      <ChevronRight size={18} />
+                    </button>
+                  </div>
+                </div>
 
-                <button type="button" onClick={goToToday} className="px-4 py-1.5 text-xs font-bold bg-white/10 hover:bg-white/20 text-white rounded-lg transition-colors">Hoje</button>
-                <button type="button" onClick={nextPeriod} aria-label="Próximo período" className="p-2 hover:bg-white/10 rounded-lg text-slate-300 transition-colors"><ChevronRight size={18} /></button>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto justify-between sm:justify-end">
-              {activeTab === 'calendar' ? (
-                <>
+                <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto justify-between sm:justify-end">
                   <div className="flex bg-black/40 p-1 rounded-xl border border-white/10 w-full sm:w-auto">
                     {[
                       { id: 'month', label: 'Mês' },
@@ -605,287 +627,335 @@ export default function Agenda() {
                   <button
                     type="button"
                     onClick={() => abrirModalNovoEvento(currentDate)}
-                    className="hidden sm:flex items-center justify-center gap-1.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all shadow-lg shadow-cyan-500/20 shrink-0"
+                    className="hidden sm:flex lg:hidden items-center justify-center gap-1.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all shadow-lg shadow-cyan-500/20 shrink-0"
                   >
                     <Plus size={16} /> Novo Evento
                   </button>
-                </>
-              ) : (
-                <div className="flex items-center gap-3 bg-black/40 px-4 py-2 rounded-xl border border-white/5 w-full sm:w-auto justify-between sm:justify-center">
-                  <span className="text-xs font-bold text-slate-300 flex items-center gap-2">
-                    <ListTodo size={14} className="text-cyan-400" />
-                    {tarefasDoDiaSelecionado.filter((t) => !t.completed).length} pendentes
-                  </span>
-                  <span className="text-xs font-mono font-bold text-cyan-400 bg-cyan-500/10 px-2 py-0.5 rounded-md border border-cyan-500/20">
-                    {inboxProgress}% concluído
-                  </span>
                 </div>
-              )}
-            </div>
-          </div>
-        )}
+              </div>
 
-        {/* ================= ABA 1: CALENDÁRIO ================= */}
-        {activeTab === 'calendar' && (
-          <div className="bg-gradient-to-b from-white/10 to-white/5 border border-white/10 rounded-b-2xl sm:rounded-b-3xl border-t-0 backdrop-blur-xl shadow-2xl flex flex-col flex-1 overflow-hidden min-h-[520px] sm:min-h-[650px]">
-            <div className={`flex-1 grid bg-black/20 overflow-y-auto ${calendarMode === 'day' ? 'grid-cols-1' : 'grid-cols-7'}`}>
-
-              {calendarMode !== 'day' && ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((dia) => (
-                <div key={dia} className="bg-black/40 py-2.5 sm:py-3 text-center text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-widest sticky top-0 z-10 border-b border-white/10">
-                  {dia}
-                </div>
-              ))}
-
-              {calendarDays.map((diaAtual) => {
-                const isCurrentMonth = isSameMonth(diaAtual, currentDate);
-                const isToday = isSameDay(diaAtual, new Date());
-                const dataString = format(diaAtual, 'yyyy-MM-dd');
-
-                const eventosDia = eventosDoDia(dataString);
-                const transacoesDia = transacoesDoDia(dataString);
-                const tarefasDia = tarefasPendentesDoDia(dataString);
-                const totalItens = eventosDia.length + transacoesDia.length + tarefasDia.length;
-
-                return (
-                  <div
-                    key={dataString}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`${format(diaAtual, "d 'de' MMMM", { locale: ptBR })}: ${totalItens} itens`}
-                    onClick={() => abrirDia(diaAtual)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        abrirDia(diaAtual);
-                      }
-                    }}
-                    className={`p-1.5 sm:p-3 border-b border-r border-white/5 hover:bg-white/5 transition-colors group relative flex flex-col min-w-0 cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-cyan-500/60
-                      ${calendarMode === 'month' ? 'min-h-[75px] sm:min-h-[125px]' : 'min-h-[420px]'}
-                      ${isCurrentMonth || calendarMode !== 'month' ? 'bg-transparent' : 'bg-black/60'}
-                    `}
-                  >
-                    <div className="flex items-center justify-between mb-1.5 sm:mb-2">
-                      <span className={`text-[10px] sm:text-xs font-bold w-6 h-6 sm:w-7 sm:h-7 flex items-center justify-center rounded-full ${isToday ? 'bg-cyan-500 text-white shadow-[0_0_10px_rgba(6,182,212,0.5)]' : isCurrentMonth || calendarMode !== 'month' ? 'text-slate-200' : 'text-slate-600'}`}>
-                        {format(diaAtual, 'd')}
-                      </span>
-                      {calendarMode === 'day' && <span className="text-slate-400 text-xs sm:text-sm font-bold capitalize">{format(diaAtual, 'EEEE', { locale: ptBR })}</span>}
-
-                      {calendarMode === 'month' && totalItens > 2 && (
-                        <span className="hidden sm:inline-block text-[9px] font-bold bg-white/10 text-slate-300 px-1.5 py-0.5 rounded">
-                          +{totalItens - 2}
-                        </span>
-                      )}
-
-                      {calendarMode === 'month' && totalItens > 0 && (
-                        <div className="sm:hidden flex items-center gap-0.5 mt-1 mr-0.5">
-                          {eventosDia.length > 0 && <span className="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>}
-                          {transacoesDia.length > 0 && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>}
-                          {tarefasDia.length > 0 && <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className={`flex flex-col gap-1 overflow-hidden flex-1 ${calendarMode === 'month' ? 'hidden sm:flex' : 'flex'}`}>
-                      {eventosDia.slice(0, calendarMode === 'month' ? 2 : eventosDia.length).map((evento) => {
-                        const style = getCategoryStyle(evento.category);
-                        return (
-                          <div
-                            key={`ev-${evento.id}`}
-                            className={`px-1.5 py-0.5 sm:px-2 sm:py-1 border-l-2 text-[9px] sm:text-[10px] font-bold rounded overflow-hidden flex items-center gap-1 ${style.badge} ${evento.is_completed ? 'opacity-60 line-through' : ''}`}
-                            title={evento.title}
-                          >
-                            {evento.time && <span className="opacity-75 font-mono tracking-wider shrink-0 hidden sm:inline">{evento.time.substring(0, 5)}</span>}
-                            <span className="truncate">{evento.title}</span>
-                          </div>
-                        );
-                      })}
-
-                      {transacoesDia.slice(0, calendarMode === 'month' ? 1 : transacoesDia.length).map((transacao) => {
-                        const isDespesa = transacao.type === 'despesa';
-                        return (
-                          <div
-                            key={`fin-${transacao.id}`}
-                            className={`px-1.5 py-0.5 sm:px-2 sm:py-1 text-[9px] sm:text-[10px] font-bold rounded flex justify-between gap-1 items-center overflow-hidden ${isDespesa ? 'bg-rose-500/15 border-l-2 border-rose-500 text-rose-300' : 'bg-emerald-500/15 border-l-2 border-emerald-500 text-emerald-300'}`}
-                            title={tituloTransacao(transacao)}
-                          >
-                            <span className="truncate flex-1">{tituloTransacao(transacao)}</span>
-                            <span className="hidden xl:inline font-mono">R${Number(transacao.amount).toFixed(0)}</span>
-                          </div>
-                        );
-                      })}
-
-                      {(calendarMode === 'week' || calendarMode === 'day') && tarefasDia.length > 0 && (
-                        <div className="px-1.5 py-0.5 sm:px-2 sm:py-1 bg-amber-500/15 border-l-2 border-amber-500 text-amber-300 text-[9px] sm:text-[10px] font-bold rounded overflow-hidden flex items-center gap-1 mt-0.5">
-                          <CheckSquare size={10} className="shrink-0" />
-                          <span className="truncate">{tarefasDia.length} {tarefasDia.length === 1 ? 'tarefa pendente' : 'tarefas pendentes'}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {calendarMode === 'month' && totalItens > 0 && (
-                      <div className="absolute inset-0 bg-slate-950/70 backdrop-blur-[2px] opacity-0 group-hover:opacity-100 transition-opacity items-center justify-center rounded-lg hidden sm:flex pointer-events-none">
-                        <span className="text-[11px] font-bold text-cyan-300 flex items-center gap-1 bg-cyan-950/90 border border-cyan-500/40 px-3 py-1.5 rounded-lg shadow-lg">
-                          <Eye size={14} /> Detalhes ({totalItens})
-                        </span>
+              {/* CORPO DO CALENDÁRIO (MÊS vs GRADE HORÁRIA SEMANA/DIA) */}
+              <div
+                className={`bg-gradient-to-b from-white/10 to-white/5 border border-white/10 rounded-b-2xl sm:rounded-b-3xl border-t-0 backdrop-blur-xl shadow-2xl flex flex-col overflow-hidden ${
+                  calendarMode === 'month' ? 'min-h-[520px] sm:min-h-[650px]' : 'h-[680px]'
+                }`}
+              >
+                {calendarMode === 'month' ? (
+                  <div className="flex-1 grid grid-cols-7 bg-black/20 overflow-y-auto">
+                    {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((dia) => (
+                      <div key={dia} className="bg-black/40 py-2.5 sm:py-3 text-center text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-widest sticky top-0 z-10 border-b border-white/10">
+                        {dia}
                       </div>
-                    )}
+                    ))}
+
+                    {calendarDays.map((diaAtual) => {
+                      const isCurrentMonth = isSameMonth(diaAtual, currentDate);
+                      const isToday = isSameDay(diaAtual, new Date());
+                      const dataString = format(diaAtual, 'yyyy-MM-dd');
+
+                      const eventosDia = eventosDoDia(dataString);
+                      const transacoesDia = transacoesDoDia(dataString);
+                      const tarefasDia = tarefasPendentesDoDia(dataString);
+                      const totalItens = eventosDia.length + transacoesDia.length + tarefasDia.length;
+
+                      return (
+                        <div
+                          key={dataString}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`${format(diaAtual, "d 'de' MMMM", { locale: ptBR })}: ${totalItens} itens`}
+                          onClick={() => abrirDia(diaAtual)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              abrirDia(diaAtual);
+                            }
+                          }}
+                          className={`p-1.5 sm:p-3 border-b border-r border-white/5 hover:bg-white/5 transition-colors group relative flex flex-col min-w-0 cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-cyan-500/60 min-h-[75px] sm:min-h-[125px] ${
+                            isCurrentMonth ? 'bg-transparent' : 'bg-black/60'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between mb-1.5 sm:mb-2">
+                            <span
+                              className={`text-[10px] sm:text-xs font-bold w-6 h-6 sm:w-7 sm:h-7 flex items-center justify-center rounded-full ${
+                                isToday
+                                  ? 'bg-cyan-500 text-white shadow-[0_0_10px_rgba(6,182,212,0.5)]'
+                                  : isCurrentMonth
+                                    ? 'text-slate-200'
+                                    : 'text-slate-600'
+                              }`}
+                            >
+                              {format(diaAtual, 'd')}
+                            </span>
+
+                            {totalItens > 2 && (
+                              <span className="hidden sm:inline-block text-[9px] font-bold bg-white/10 text-slate-300 px-1.5 py-0.5 rounded">
+                                +{totalItens - 2}
+                              </span>
+                            )}
+
+                            {totalItens > 0 && (
+                              <div className="sm:hidden flex items-center gap-0.5 mt-1 mr-0.5">
+                                {eventosDia.length > 0 && <span className="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>}
+                                {transacoesDia.length > 0 && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>}
+                                {tarefasDia.length > 0 && <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="hidden sm:flex flex-col gap-1 overflow-hidden flex-1">
+                            {eventosDia.slice(0, 2).map((evento) => {
+                              const style = getCategoryStyle(evento.category);
+                              return (
+                                <button
+                                  key={`ev-${evento.id}`}
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleEditClick(evento);
+                                  }}
+                                  className={`w-full text-left px-1.5 py-0.5 sm:px-2 sm:py-1 border-l-2 text-[9px] sm:text-[10px] font-bold rounded overflow-hidden flex items-center gap-1 relative z-10 hover:brightness-125 transition-all ${style.badge} ${evento.is_completed ? 'opacity-60 line-through' : ''}`}
+                                  title={evento.title}
+                                >
+                                  {evento.time && (
+                                    <span className="opacity-75 font-mono tracking-wider shrink-0">
+                                      {evento.time.substring(0, 5)}
+                                    </span>
+                                  )}
+                                  <span className="truncate">{evento.title}</span>
+                                </button>
+                              );
+                            })}
+
+                            {transacoesDia.slice(0, 1).map((transacao) => {
+                              const isDespesa = transacao.type === 'despesa';
+                              return (
+                                <div
+                                  key={`fin-${transacao.id}`}
+                                  className={`px-1.5 py-0.5 sm:px-2 sm:py-1 text-[9px] sm:text-[10px] font-bold rounded flex justify-between gap-1 items-center overflow-hidden ${isDespesa ? 'bg-rose-500/15 border-l-2 border-rose-500 text-rose-300' : 'bg-emerald-500/15 border-l-2 border-emerald-500 text-emerald-300'}`}
+                                  title={tituloTransacao(transacao)}
+                                >
+                                  <span className="truncate flex-1">{tituloTransacao(transacao)}</span>
+                                  <span className="hidden xl:inline font-mono">R${Number(transacao.amount).toFixed(0)}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {totalItens > 0 && (
+                            <div className="absolute bottom-1.5 right-1.5 opacity-0 group-hover:opacity-100 transition-opacity hidden sm:flex pointer-events-none">
+                              <span className="text-[10px] font-bold text-cyan-300 flex items-center gap-1 bg-slate-950/90 border border-cyan-500/40 px-2 py-0.5 rounded-md shadow-lg">
+                                <Eye size={11} /> {totalItens}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
-                );
-              })}
+                ) : (
+                  <AgendaTimeGrid
+                    days={calendarDays}
+                    eventosDoDia={eventosDoDia}
+                    transacoesDoDia={transacoesDoDia}
+                    tarefasPendentesDoDia={tarefasPendentesDoDia}
+                    getCategoryStyle={getCategoryStyle}
+                    tituloTransacao={tituloTransacao}
+                    onSlotClick={(day, horaStr) => abrirModalNovoEvento(day, horaStr)}
+                    onEventClick={(ev) => handleEditClick(ev)}
+                    onDayHeaderClick={(day) => abrirDia(day)}
+                  />
+                )}
+              </div>
             </div>
           </div>
         )}
 
         {/* ================= ABA 2: INBOX DIÁRIO ================= */}
         {activeTab === 'inbox' && (
-          <div className="w-full bg-gradient-to-b from-white/10 to-white/5 border border-white/10 border-t-0 p-5 sm:p-8 rounded-b-2xl sm:rounded-b-3xl backdrop-blur-xl shadow-2xl flex flex-col min-h-[500px] h-[700px]">
-            <div className="max-w-4xl mx-auto w-full flex flex-col h-full">
+          <>
+            <div className="w-full flex flex-col md:flex-row justify-between items-center gap-4 bg-black/20 p-4 sm:p-5 border border-white/10 rounded-t-2xl sm:rounded-t-3xl transition-all">
+              <div className="flex flex-col sm:flex-row items-center gap-3 sm:gap-5 w-full md:w-auto">
+                <h2 className="text-lg sm:text-xl font-bold text-white capitalize text-center sm:text-left min-w-[200px] flex items-center justify-center sm:justify-start gap-2">
+                  <CheckSquare size={20} className="text-cyan-400" /> Tarefas do Dia
+                </h2>
 
-              {tarefasDoDiaSelecionado.length > 0 && (
-                <div className="mb-5">
-                  <div className="w-full h-2 bg-black/40 rounded-full overflow-hidden border border-white/5">
-                    <div
-                      className="h-full bg-gradient-to-r from-cyan-500 to-emerald-400 transition-all duration-500"
-                      style={{ width: `${inboxProgress}%` }}
-                    />
-                  </div>
+                <div className="flex items-center justify-center gap-2 bg-white/5 p-1 rounded-xl border border-white/5 w-full sm:w-auto">
+                  <button type="button" onClick={prevPeriod} aria-label="Dia anterior" className="p-2 hover:bg-white/10 rounded-lg text-slate-300 transition-colors">
+                    <ChevronLeft size={18} />
+                  </button>
+                  <span className="px-3 py-1 text-sm font-bold text-cyan-300 capitalize min-w-[90px] text-center tracking-wide">
+                    {format(currentDate, 'dd MMM', { locale: ptBR })}
+                  </span>
+                  <button type="button" onClick={goToToday} className="px-4 py-1.5 text-xs font-bold bg-white/10 hover:bg-white/20 text-white rounded-lg transition-colors">
+                    Hoje
+                  </button>
+                  <button type="button" onClick={nextPeriod} aria-label="Próximo dia" className="p-2 hover:bg-white/10 rounded-lg text-slate-300 transition-colors">
+                    <ChevronRight size={18} />
+                  </button>
                 </div>
-              )}
+              </div>
 
-              <form onSubmit={handleAddInboxTaskWithDate} className="flex flex-col sm:flex-row gap-3 mb-6">
-                <input
-                  type="text"
-                  aria-label="Nova tarefa"
-                  value={newInboxTitle}
-                  onChange={(e) => setNewInboxTitle(e.target.value)}
-                  placeholder="Ex: Revisar artigo, enviar relatório, ligar para orientadora..."
-                  className="flex-1 bg-black/40 border border-white/10 rounded-xl p-3.5 sm:p-4 text-base sm:text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-500/50 transition-all placeholder:text-slate-600 shadow-inner"
-                />
-                <button type="submit" disabled={!newInboxTitle.trim()} className="px-6 py-3.5 sm:py-4 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 disabled:opacity-50 text-white rounded-xl shadow-lg shadow-cyan-500/25 transition-all font-bold text-sm flex items-center justify-center gap-2 shrink-0">
-                  <Plus size={18} /> <span>Adicionar Tarefa</span>
-                </button>
-              </form>
-
-              <div className="flex-1 overflow-y-auto space-y-3 custom-scrollbar pr-1 sm:pr-2">
-                {tarefasDoDiaSelecionado.length === 0 ? (
-                  <div className="h-full flex flex-col items-center justify-center text-slate-500 gap-4">
-                    <div className="p-5 bg-black/20 rounded-full border border-white/5">
-                      <CheckSquare size={40} className="opacity-40 text-cyan-500/50" />
-                    </div>
-                    <p className="text-sm font-medium">Nenhuma tarefa programada para este dia.</p>
-                  </div>
-                ) : (
-                  tarefasDoDiaSelecionado.map((task) => {
-                    const confirmKey = `inbox-${task.id}`;
-                    const isConfirming = confirmDeleteId === confirmKey;
-                    const isEditingThis = editingInboxId === task.id;
-                    const atrasada = visualizandoHoje && !task.completed && task.date && task.date < hojeISO;
-
-                    return (
-                      <div
-                        key={task.id}
-                        className={`group flex flex-col sm:flex-row sm:items-center gap-3 p-3.5 sm:p-4 rounded-2xl border transition-all duration-200 ${
-                          isEditingThis
-                            ? 'bg-black/50 border-cyan-500/40 shadow-lg shadow-cyan-500/5'
-                            : task.completed
-                              ? 'bg-black/20 border-white/5 opacity-60'
-                              : atrasada
-                                ? 'bg-amber-500/5 border-amber-500/25 hover:border-amber-500/40 shadow-lg'
-                                : 'bg-white/5 border-white/10 hover:border-white/20 hover:bg-white/10 shadow-lg'
-                        }`}
-                      >
-                        {isEditingThis ? (
-                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full">
-                            <input
-                              autoFocus
-                              type="text"
-                              aria-label="Título da tarefa"
-                              value={editInboxTitle}
-                              onChange={(e) => setEditInboxTitle(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') handleSaveEditInbox(task.id);
-                                if (e.key === 'Escape') setEditingInboxId(null);
-                              }}
-                              className="flex-1 bg-black/60 border border-cyan-500/40 rounded-xl px-3.5 py-2 text-base sm:text-sm text-white focus:outline-none focus:ring-1 focus:ring-cyan-500"
-                              placeholder="Título da tarefa..."
-                            />
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="date"
-                                aria-label="Data da tarefa"
-                                value={editInboxDate}
-                                onChange={(e) => setEditInboxDate(e.target.value)}
-                                className="bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-cyan-500 [color-scheme:dark]"
-                                title="Reagendar data da tarefa"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => handleSaveEditInbox(task.id)}
-                                className="px-3.5 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-bold flex items-center gap-1 shrink-0"
-                              >
-                                <Check size={15} /> Salvar
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setEditingInboxId(null)}
-                                aria-label="Cancelar edição"
-                                className="p-2 bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white rounded-xl shrink-0"
-                                title="Cancelar"
-                              >
-                                <X size={16} />
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
-                              <input
-                                type="checkbox"
-                                aria-label={`Concluir "${task.title}"`}
-                                checked={Boolean(task.completed)}
-                                onChange={() => runAction(() => toggleInboxTask(task.id, task.completed))}
-                                className="w-5 h-5 rounded border-white/20 bg-black/40 text-cyan-500 focus:ring-cyan-500/50 focus:ring-offset-slate-900 cursor-pointer shrink-0 transition-colors"
-                              />
-                              <span
-                                onDoubleClick={() => handleStartEditInbox(task)}
-                                title="Duplo clique para editar"
-                                className={`flex-1 text-sm sm:text-base font-medium truncate cursor-pointer ${task.completed ? 'line-through text-slate-500' : 'text-slate-200'}`}
-                              >
-                                {task.title}
-                              </span>
-                              {atrasada && (
-                                <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                                  Atrasada · {format(parseISO(task.date), 'dd/MM')}
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="flex items-center justify-end gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => handleStartEditInbox(task)}
-                                title="Editar Tarefa"
-                                aria-label="Editar tarefa"
-                                className="p-2 rounded-xl text-slate-400 hover:text-cyan-400 hover:bg-cyan-500/10 transition-colors"
-                              >
-                                <Edit2 size={16} />
-                              </button>
-                              <DeleteButton
-                                confirming={isConfirming}
-                                onClick={() => triggerSafeDelete(confirmKey, () => deleteInboxTask(task.id))}
-                                title="Excluir tarefa"
-                                className="p-2 rounded-xl text-xs"
-                              />
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
+              <div className="flex items-center gap-3 bg-black/40 px-4 py-2 rounded-xl border border-white/5 w-full md:w-auto justify-between sm:justify-center">
+                <span className="text-xs font-bold text-slate-300 flex items-center gap-2">
+                  <ListTodo size={14} className="text-cyan-400" />
+                  {tarefasDoDiaSelecionado.filter((t) => !t.completed).length} pendentes
+                </span>
+                <span className="text-xs font-mono font-bold text-cyan-400 bg-cyan-500/10 px-2 py-0.5 rounded-md border border-cyan-500/20">
+                  {inboxProgress}% concluído
+                </span>
               </div>
             </div>
-          </div>
+
+            <div className="w-full bg-gradient-to-b from-white/10 to-white/5 border border-white/10 border-t-0 p-5 sm:p-8 rounded-b-2xl sm:rounded-b-3xl backdrop-blur-xl shadow-2xl flex flex-col min-h-[500px] h-[700px]">
+              <div className="max-w-4xl mx-auto w-full flex flex-col h-full">
+
+                {tarefasDoDiaSelecionado.length > 0 && (
+                  <div className="mb-5">
+                    <div className="w-full h-2 bg-black/40 rounded-full overflow-hidden border border-white/5">
+                      <div
+                        className="h-full bg-gradient-to-r from-cyan-500 to-emerald-400 transition-all duration-500"
+                        style={{ width: `${inboxProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <form onSubmit={handleAddInboxTaskWithDate} className="flex flex-col sm:flex-row gap-3 mb-6">
+                  <input
+                    type="text"
+                    aria-label="Nova tarefa"
+                    value={newInboxTitle}
+                    onChange={(e) => setNewInboxTitle(e.target.value)}
+                    placeholder="Ex: Revisar artigo, enviar relatório, ligar para orientadora..."
+                    className="flex-1 bg-black/40 border border-white/10 rounded-xl p-3.5 sm:p-4 text-base sm:text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-500/50 transition-all placeholder:text-slate-600 shadow-inner"
+                  />
+                  <button type="submit" disabled={!newInboxTitle.trim()} className="px-6 py-3.5 sm:py-4 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 disabled:opacity-50 text-white rounded-xl shadow-lg shadow-cyan-500/25 transition-all font-bold text-sm flex items-center justify-center gap-2 shrink-0">
+                    <Plus size={18} /> <span>Adicionar Tarefa</span>
+                  </button>
+                </form>
+
+                <div className="flex-1 overflow-y-auto space-y-3 custom-scrollbar pr-1 sm:pr-2">
+                  {tarefasDoDiaSelecionado.length === 0 ? (
+                    <div className="h-full flex flex-col items-center justify-center text-slate-500 gap-4">
+                      <div className="p-5 bg-black/20 rounded-full border border-white/5">
+                        <CheckSquare size={40} className="opacity-40 text-cyan-500/50" />
+                      </div>
+                      <p className="text-sm font-medium">Nenhuma tarefa programada para este dia.</p>
+                    </div>
+                  ) : (
+                    tarefasDoDiaSelecionado.map((task) => {
+                      const confirmKey = `inbox-${task.id}`;
+                      const isConfirming = confirmDeleteId === confirmKey;
+                      const isEditingThis = editingInboxId === task.id;
+                      const atrasada = visualizandoHoje && !task.completed && task.date && task.date < hojeISO;
+
+                      return (
+                        <div
+                          key={task.id}
+                          className={`group flex flex-col sm:flex-row sm:items-center gap-3 p-3.5 sm:p-4 rounded-2xl border transition-all duration-200 ${
+                            isEditingThis
+                              ? 'bg-black/50 border-cyan-500/40 shadow-lg shadow-cyan-500/5'
+                              : task.completed
+                                ? 'bg-black/20 border-white/5 opacity-60'
+                                : atrasada
+                                  ? 'bg-amber-500/5 border-amber-500/25 hover:border-amber-500/40 shadow-lg'
+                                  : 'bg-white/5 border-white/10 hover:border-white/20 hover:bg-white/10 shadow-lg'
+                          }`}
+                        >
+                          {isEditingThis ? (
+                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full">
+                              <input
+                                autoFocus
+                                type="text"
+                                aria-label="Título da tarefa"
+                                value={editInboxTitle}
+                                onChange={(e) => setEditInboxTitle(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') handleSaveEditInbox(task.id);
+                                  if (e.key === 'Escape') setEditingInboxId(null);
+                                }}
+                                className="flex-1 bg-black/60 border border-cyan-500/40 rounded-xl px-3.5 py-2 text-base sm:text-sm text-white focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                                placeholder="Título da tarefa..."
+                              />
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="date"
+                                  aria-label="Data da tarefa"
+                                  value={editInboxDate}
+                                  onChange={(e) => setEditInboxDate(e.target.value)}
+                                  className="bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-cyan-500 [color-scheme:dark]"
+                                  title="Reagendar data da tarefa"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleSaveEditInbox(task.id)}
+                                  className="px-3.5 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-bold flex items-center gap-1 shrink-0"
+                                >
+                                  <Check size={15} /> Salvar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingInboxId(null)}
+                                  aria-label="Cancelar edição"
+                                  className="p-2 bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white rounded-xl shrink-0"
+                                  title="Cancelar"
+                                >
+                                  <X size={16} />
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <>
+                              <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Concluir "${task.title}"`}
+                                  checked={Boolean(task.completed)}
+                                  onChange={() => runAction(() => toggleInboxTask(task.id, task.completed))}
+                                  className="w-5 h-5 rounded border-white/20 bg-black/40 text-cyan-500 focus:ring-cyan-500/50 focus:ring-offset-slate-900 cursor-pointer shrink-0 transition-colors"
+                                />
+                                <span
+                                  onDoubleClick={() => handleStartEditInbox(task)}
+                                  title="Duplo clique para editar"
+                                  className={`flex-1 text-sm sm:text-base font-medium truncate cursor-pointer ${task.completed ? 'line-through text-slate-500' : 'text-slate-200'}`}
+                                >
+                                  {task.title}
+                                </span>
+                                {atrasada && (
+                                  <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                    Atrasada · {format(parseISO(task.date), 'dd/MM')}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center justify-end gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleStartEditInbox(task)}
+                                  title="Editar Tarefa"
+                                  aria-label="Editar tarefa"
+                                  className="p-2 rounded-xl text-slate-400 hover:text-cyan-400 hover:bg-cyan-500/10 transition-colors"
+                                >
+                                  <Edit2 size={16} />
+                                </button>
+                                <DeleteButton
+                                  confirming={isConfirming}
+                                  onClick={() => triggerSafeDelete(confirmKey, () => deleteInboxTask(task.id))}
+                                  title="Excluir tarefa"
+                                  className="p-2 rounded-xl text-xs"
+                                />
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+          </>
         )}
 
         {/* ================= ABA 3: KANBAN ================= */}
