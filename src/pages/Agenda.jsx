@@ -69,6 +69,14 @@ const porData = (lista, getDate) => {
 
 const tituloTransacao = (t) => parseFaturaDescription(t.description, t.category).mainTitle;
 
+const somarUmaHora = (timeStr) => {
+  if (!timeStr) return '';
+  const [h, m] = String(timeStr).split(':').map(Number);
+  if (Number.isNaN(h)) return '';
+  const total = Math.min(23 * 60 + 59, h * 60 + (Number.isNaN(m) ? 0 : m) + 60);
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+};
+
 const gerarDatasRecorrentes = (inicioISO, fimISO, tipo) => {
   const inicio = parseISO(inicioISO);
   const fim = parseISO(fimISO);
@@ -175,6 +183,7 @@ export default function Agenda() {
     title: '',
     date: format(new Date(), 'yyyy-MM-dd'),
     time: '',
+    end_time: '',
     category: 'evento'
   });
 
@@ -392,7 +401,7 @@ export default function Agenda() {
     setIsModalOpen(false);
     setEditingId(null);
     setFormError('');
-    setNewItem({ title: '', date: format(currentDate, 'yyyy-MM-dd'), time: '', category: 'evento' });
+    setNewItem({ title: '', date: format(currentDate, 'yyyy-MM-dd'), time: '', end_time: '', category: 'evento' });
     setIsRecurring(false);
     setRecurrenceEndDate('');
     setRecurrenceType('weekly');
@@ -405,6 +414,7 @@ export default function Agenda() {
       title: '',
       date: format(defaultDate, 'yyyy-MM-dd'),
       time: defaultTime,
+      end_time: defaultTime ? somarUmaHora(defaultTime) : '',
       category: 'evento'
     });
     setIsRecurring(false);
@@ -419,6 +429,7 @@ export default function Agenda() {
       title: evento.title,
       date: evento.date,
       time: evento.time ? evento.time.substring(0, 5) : '',
+      end_time: evento.end_time ? evento.end_time.substring(0, 5) : '',
       category: evento.category || 'evento'
     });
     setSelectedDayModal({ isOpen: false, date: null });
@@ -437,21 +448,35 @@ export default function Agenda() {
     const titulo = newItem.title.trim();
     if (!titulo || !newItem.date) return;
 
+    if (newItem.end_time && !newItem.time) {
+      return setFormError('Informe o horário de início antes de definir o término.');
+    }
+    if (newItem.time && newItem.end_time && newItem.end_time <= newItem.time) {
+      return setFormError('O horário de término precisa ser maior que o de início.');
+    }
+
+    const payloadBase = {
+      ...newItem,
+      title: titulo,
+      time: newItem.time || null,
+      end_time: newItem.end_time || null
+    };
+
     let lote = null;
     if (!editingId && isRecurring) {
       if (!recurrenceEndDate) return setFormError('Informe até quando o compromisso deve se repetir.');
       if (!recorrencia || recorrencia.datas.length === 0) {
         return setFormError('A data final precisa ser igual ou posterior à data inicial.');
       }
-      lote = recorrencia.datas.map((data) => ({ ...newItem, title: titulo, date: data }));
+      lote = recorrencia.datas.map((data) => ({ ...payloadBase, date: data }));
     }
 
     setIsSubmitting(true);
     setFormError('');
     try {
-      if (editingId) await updateAgendaItem(editingId, { ...newItem, title: titulo });
+      if (editingId) await updateAgendaItem(editingId, payloadBase);
       else if (lote) await addAgendaItem(lote);
-      else await addAgendaItem({ ...newItem, title: titulo });
+      else await addAgendaItem(payloadBase);
 
       fecharModalFormulario();
     } catch (erro) {
@@ -706,6 +731,9 @@ export default function Agenda() {
                           <div className="hidden sm:flex flex-col gap-1 overflow-hidden flex-1">
                             {eventosDia.slice(0, 2).map((evento) => {
                               const style = getCategoryStyle(evento.category);
+                              const horarioLabel = evento.time
+                                ? `${evento.time.substring(0, 5)}${evento.end_time ? `–${evento.end_time.substring(0, 5)}` : ''}`
+                                : '';
                               return (
                                 <button
                                   key={`ev-${evento.id}`}
@@ -715,7 +743,7 @@ export default function Agenda() {
                                     handleEditClick(evento);
                                   }}
                                   className={`w-full text-left px-1.5 py-0.5 sm:px-2 sm:py-1 border-l-2 text-[9px] sm:text-[10px] font-bold rounded overflow-hidden flex items-center gap-1 relative z-10 hover:brightness-125 transition-all ${style.badge} ${evento.is_completed ? 'opacity-60 line-through' : ''}`}
-                                  title={evento.title}
+                                  title={horarioLabel ? `${horarioLabel} · ${evento.title}` : evento.title}
                                 >
                                   {evento.time && (
                                     <span className="opacity-75 font-mono tracking-wider shrink-0">
@@ -1215,7 +1243,9 @@ export default function Agenda() {
                             <div className="flex items-center gap-1 shrink-0">
                               {evento.time && (
                                 <span className="text-xs font-bold font-mono text-cyan-300 bg-black/40 px-2.5 py-1 rounded-lg mr-1">
-                                  <Clock size={12} className="inline mr-1 pb-0.5" />{evento.time.substring(0, 5)}
+                                  <Clock size={12} className="inline mr-1 pb-0.5" />
+                                  {evento.time.substring(0, 5)}
+                                  {evento.end_time ? ` – ${evento.end_time.substring(0, 5)}` : ''}
                                 </span>
                               )}
                               <button
@@ -1472,8 +1502,8 @@ export default function Agenda() {
 
               <div className="flex items-start gap-4">
                 <Clock className="text-cyan-400 mt-2.5 shrink-0" size={22} />
-                <div className="flex-1 flex flex-col sm:flex-row gap-3">
-                  <div className="flex-1">
+                <div className="flex-1 space-y-3">
+                  <div>
                     <label htmlFor="ag-data" className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Data</label>
                     <input
                       id="ag-data"
@@ -1484,15 +1514,46 @@ export default function Agenda() {
                       className="w-full bg-black/40 border border-white/10 hover:border-white/20 rounded-xl p-3 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-cyan-500 [color-scheme:dark] transition-all cursor-pointer"
                     />
                   </div>
-                  <div className="w-full sm:w-32">
-                    <label htmlFor="ag-hora" className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Horário (Opcional)</label>
-                    <input
-                      id="ag-hora"
-                      type="time"
-                      value={newItem.time}
-                      onChange={(e) => setNewItem({ ...newItem, time: e.target.value })}
-                      className="w-full bg-black/40 border border-white/10 hover:border-white/20 rounded-xl p-3 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-cyan-500 [color-scheme:dark] transition-all cursor-pointer"
-                    />
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="ag-hora" className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Início (Opcional)</label>
+                      <input
+                        id="ag-hora"
+                        type="time"
+                        value={newItem.time}
+                        onChange={(e) => {
+                          const novoInicio = e.target.value;
+                          setFormError('');
+                          setNewItem((prev) => ({
+                            ...prev,
+                            time: novoInicio,
+                            end_time: !novoInicio
+                              ? ''
+                              : !prev.end_time || prev.end_time <= novoInicio
+                                ? somarUmaHora(novoInicio)
+                                : prev.end_time
+                          }));
+                        }}
+                        className="w-full bg-black/40 border border-white/10 hover:border-white/20 rounded-xl p-3 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-cyan-500 [color-scheme:dark] transition-all cursor-pointer"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="ag-hora-fim" className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Término (Opcional)</label>
+                      <input
+                        id="ag-hora-fim"
+                        type="time"
+                        min={newItem.time || undefined}
+                        disabled={!newItem.time}
+                        value={newItem.end_time}
+                        onChange={(e) => {
+                          setFormError('');
+                          setNewItem({ ...newItem, end_time: e.target.value });
+                        }}
+                        className="w-full bg-black/40 border border-white/10 hover:border-white/20 disabled:opacity-40 rounded-xl p-3 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-cyan-500 [color-scheme:dark] transition-all cursor-pointer"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>

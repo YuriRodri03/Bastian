@@ -6,12 +6,20 @@ import { CheckSquare, Plus } from 'lucide-react';
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const HOUR_HEIGHT = 60; // 60px por hora = 1px por minuto
+const DEFAULT_DURATION_MIN = 60;
 
 const parseTimeToMinutes = (timeStr) => {
   if (!timeStr) return null;
   const [h, m] = String(timeStr).split(':').map(Number);
   if (Number.isNaN(h)) return null;
   return h * 60 + (Number.isNaN(m) ? 0 : m);
+};
+
+const formatarIntervalo = (start, end) => {
+  if (!start) return '';
+  const ini = String(start).substring(0, 5);
+  const fim = end ? String(end).substring(0, 5) : '';
+  return fim ? `${ini} – ${fim}` : ini;
 };
 
 export default function AgendaTimeGrid({
@@ -31,7 +39,6 @@ export default function AgendaTimeGrid({
     return n.getHours() * 60 + n.getMinutes();
   });
 
-  // Atualiza a linha do horário atual a cada minuto
   useEffect(() => {
     const timer = setInterval(() => {
       const n = new Date();
@@ -40,7 +47,6 @@ export default function AgendaTimeGrid({
     return () => clearInterval(timer);
   }, []);
 
-  // Auto-scroll para 07:00 ao montar
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = 7 * HOUR_HEIGHT - 20;
@@ -85,7 +91,7 @@ export default function AgendaTimeGrid({
         </div>
       </div>
 
-      {/* FAIXA "DIA INTEIRO" (Eventos sem horário + Financeiro + Inbox) */}
+      {/* FAIXA "DIA INTEIRO" */}
       <div className="flex border-b border-white/10 bg-black/30 shrink-0 max-h-28 overflow-y-auto custom-scrollbar">
         <div className="w-14 sm:w-16 shrink-0 border-r border-white/10 p-1.5 flex items-start justify-center text-[9px] font-bold uppercase text-slate-500 text-center leading-tight">
           Dia todo
@@ -214,11 +220,20 @@ export default function AgendaTimeGrid({
                     </div>
                   )}
 
-                  {/* Blocos de eventos posicionados pelo horário */}
+                  {/* Blocos de eventos dimensionados por início e término */}
                   {comHora.map((ev) => {
-                    const mins = parseTimeToMinutes(ev.time);
-                    if (mins === null) return null;
+                    const startMin = parseTimeToMinutes(ev.time);
+                    if (startMin === null) return null;
+
+                    const parsedEnd = parseTimeToMinutes(ev.end_time);
+                    const endMin =
+                      parsedEnd !== null && parsedEnd > startMin
+                        ? Math.min(24 * 60, parsedEnd)
+                        : Math.min(24 * 60, startMin + DEFAULT_DURATION_MIN);
+
+                    const durationMin = Math.max(28, endMin - startMin);
                     const style = getCategoryStyle(ev.category);
+                    const intervalo = formatarIntervalo(ev.time, ev.end_time);
 
                     return (
                       <button
@@ -229,14 +244,14 @@ export default function AgendaTimeGrid({
                           onEventClick(ev);
                         }}
                         style={{
-                          top: `${mins}px`,
-                          minHeight: '44px'
+                          top: `${startMin}px`,
+                          height: `${durationMin}px`
                         }}
-                        className={`absolute left-1 right-1 z-10 px-2 py-1 rounded-lg border-l-2 text-left shadow-md backdrop-blur-md transition-transform hover:scale-[1.01] ${style.badge} ${ev.is_completed ? 'opacity-55 line-through' : ''}`}
-                        title={`${ev.time.substring(0, 5)} · ${ev.title}`}
+                        className={`absolute left-1 right-1 z-10 px-2 py-1 rounded-lg border-l-2 text-left shadow-md backdrop-blur-md overflow-hidden flex flex-col justify-start transition-transform hover:scale-[1.01] ${style.badge} ${ev.is_completed ? 'opacity-55 line-through' : ''}`}
+                        title={`${intervalo} · ${ev.title}`}
                       >
-                        <div className="text-[10px] font-mono opacity-80 leading-none">
-                          {ev.time.substring(0, 5)}
+                        <div className="text-[10px] font-mono opacity-80 leading-none truncate">
+                          {intervalo}
                         </div>
                         <div className="text-[11px] font-bold truncate mt-0.5 leading-tight">
                           {ev.title}
