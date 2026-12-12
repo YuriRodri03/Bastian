@@ -2,11 +2,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { format, isSameDay } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { CheckSquare, Plus } from 'lucide-react';
+import { CheckSquare, Plus, Wallet } from 'lucide-react';
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const HOUR_HEIGHT = 60; // 60px por hora = 1px por minuto
 const DEFAULT_DURATION_MIN = 60;
+const MIN_EVENT_HEIGHT = 28;
 
 const parseTimeToMinutes = (timeStr) => {
   if (!timeStr) return null;
@@ -22,16 +23,73 @@ const formatarIntervalo = (start, end) => {
   return fim ? `${ini} – ${fim}` : ini;
 };
 
+// Agrupa eventos que se sobrepõem no tempo e distribui cada grupo em colunas lado a lado
+const calcularLayoutEventos = (eventos = []) => {
+  const itens = eventos
+    .map((ev) => {
+      const startMin = parseTimeToMinutes(ev.time);
+      if (startMin === null) return null;
+
+      const parsedEnd = parseTimeToMinutes(ev.end_time);
+      const endMin =
+        parsedEnd !== null && parsedEnd > startMin
+          ? Math.min(24 * 60, parsedEnd)
+          : Math.min(24 * 60, startMin + DEFAULT_DURATION_MIN);
+
+      const durationMin = Math.max(MIN_EVENT_HEIGHT, endMin - startMin);
+      const visualEnd = Math.min(24 * 60, startMin + durationMin);
+
+      return { ev, startMin, endMin, durationMin, visualEnd, col: 0, totalCols: 1 };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.startMin - b.startMin || b.visualEnd - a.visualEnd);
+
+  const clusters = [];
+  let clusterAtual = [];
+  let clusterMaxEnd = -1;
+
+  for (const item of itens) {
+    if (clusterAtual.length > 0 && item.startMin >= clusterMaxEnd) {
+      clusters.push(clusterAtual);
+      clusterAtual = [];
+      clusterMaxEnd = -1;
+    }
+    clusterAtual.push(item);
+    clusterMaxEnd = Math.max(clusterMaxEnd, item.visualEnd);
+  }
+  if (clusterAtual.length > 0) clusters.push(clusterAtual);
+
+  for (const cluster of clusters) {
+    const colEnds = [];
+    for (const item of cluster) {
+      let colIdx = colEnds.findIndex((fim) => fim <= item.startMin);
+      if (colIdx === -1) {
+        colIdx = colEnds.length;
+        colEnds.push(item.visualEnd);
+      } else {
+        colEnds[colIdx] = item.visualEnd;
+      }
+      item.col = colIdx;
+    }
+    const totalCols = colEnds.length;
+    for (const item of cluster) {
+      item.totalCols = totalCols;
+    }
+  }
+
+  return itens;
+};
+
 export default function AgendaTimeGrid({
   days,
   eventosDoDia,
   transacoesDoDia,
   tarefasPendentesDoDia,
   getCategoryStyle,
-  tituloTransacao,
   onSlotClick,
   onEventClick,
-  onDayHeaderClick
+  onDayHeaderClick,
+  onFinanceClick
 }) {
   const scrollRef = useRef(null);
   const [nowMinutes, setNowMinutes] = useState(() => {
@@ -103,6 +161,21 @@ export default function AgendaTimeGrid({
             const transacoes = transacoesDoDia(dataISO);
             const tarefas = tarefasPendentesDoDia(dataISO);
 
+            const totalReceitas = transacoes
+              .filter((t) => t.type !== 'despesa')
+              .reduce((acc, t) => acc + (Number(t.amount) || 0), 0);
+            const totalDespesas = transacoes
+              .filter((t) => t.type === 'despesa')
+              .reduce((acc, t) => acc + (Number(t.amount) || 0), 0);
+            const temPendente = transacoes.some((t) => (t.status || 'pago') === 'pendente');
+
+            const corPillFinanceiro =
+              totalReceitas > 0 && totalDespesas > 0
+                ? 'bg-slate-800/90 border-cyan-400 text-slate-200 hover:bg-slate-800'
+                : totalDespesas > 0
+                  ? 'bg-rose-500/15 border-rose-500 text-rose-300 hover:bg-rose-500/25'
+                  : 'bg-emerald-500/15 border-emerald-500 text-emerald-300 hover:bg-emerald-500/25';
+
             return (
               <div
                 key={`allday-${dataISO}`}
@@ -126,25 +199,39 @@ export default function AgendaTimeGrid({
                   );
                 })}
 
-                {transacoes.map((t) => {
-                  const isDespesa = t.type === 'despesa';
-                  return (
-                    <button
-                      key={`ad-fin-${t.id}`}
-                      type="button"
-                      onClick={() => onDayHeaderClick?.(day)}
-                      className={`text-left px-1.5 py-0.5 border-l-2 rounded text-[10px] font-bold flex justify-between gap-1 ${
-                        isDespesa
-                          ? 'bg-rose-500/15 border-rose-500 text-rose-300'
-                          : 'bg-emerald-500/15 border-emerald-500 text-emerald-300'
-                      }`}
-                      title={tituloTransacao(t)}
-                    >
-                      <span className="truncate">{tituloTransacao(t)}</span>
-                      <span className="font-mono shrink-0 hidden md:inline">R${Number(t.amount).toFixed(0)}</span>
-                    </button>
-                  );
-                })}
+                {transacoes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      (onFinanceClick || onDayHeaderClick)?.(day);
+                    }}
+                    title={`Caixa do dia (${transacoes.length} movimentações)`}
+                    className={`text-left px-1.5 py-1 border-l-2 rounded text-[10px] font-bold flex items-center justify-between gap-1 transition-colors ${corPillFinanceiro}`}
+                  >
+                    <span className="flex items-center gap-1 min-w-0">
+                      <Wallet size={10} className="shrink-0 opacity-80" />
+                      <span className="truncate">
+                        Caixa ({transacoes.length})
+                      </span>
+                      {temPendente && (
+                        <span
+                          className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"
+                          title="Há movimentação pendente"
+                        />
+                      )}
+                    </span>
+
+                    <span className="font-mono text-[9px] shrink-0 hidden md:flex items-center gap-1">
+                      {totalReceitas > 0 && (
+                        <span className="text-emerald-300">+R${Math.round(totalReceitas)}</span>
+                      )}
+                      {totalDespesas > 0 && (
+                        <span className="text-rose-300">-R${Math.round(totalDespesas)}</span>
+                      )}
+                    </span>
+                  </button>
+                )}
 
                 {tarefas.length > 0 && (
                   <button
@@ -184,6 +271,7 @@ export default function AgendaTimeGrid({
               const dataISO = format(day, 'yyyy-MM-dd');
               const isToday = isSameDay(day, new Date());
               const comHora = eventosDoDia(dataISO).filter((e) => Boolean(e.time));
+              const layoutEventos = calcularLayoutEventos(comHora);
 
               return (
                 <div
@@ -220,20 +308,13 @@ export default function AgendaTimeGrid({
                     </div>
                   )}
 
-                  {/* Blocos de eventos dimensionados por início e término */}
-                  {comHora.map((ev) => {
-                    const startMin = parseTimeToMinutes(ev.time);
-                    if (startMin === null) return null;
-
-                    const parsedEnd = parseTimeToMinutes(ev.end_time);
-                    const endMin =
-                      parsedEnd !== null && parsedEnd > startMin
-                        ? Math.min(24 * 60, parsedEnd)
-                        : Math.min(24 * 60, startMin + DEFAULT_DURATION_MIN);
-
-                    const durationMin = Math.max(28, endMin - startMin);
+                  {/* Blocos de eventos lado a lado quando há sobreposição */}
+                  {layoutEventos.map(({ ev, startMin, durationMin, col, totalCols }) => {
                     const style = getCategoryStyle(ev.category);
                     const intervalo = formatarIntervalo(ev.time, ev.end_time);
+                    const widthPct = 100 / totalCols;
+                    const leftPct = col * widthPct;
+                    const isCompact = durationMin < 42;
 
                     return (
                       <button
@@ -245,15 +326,19 @@ export default function AgendaTimeGrid({
                         }}
                         style={{
                           top: `${startMin}px`,
-                          height: `${durationMin}px`
+                          height: `${durationMin}px`,
+                          left: `calc(${leftPct}% + 2px)`,
+                          width: `calc(${widthPct}% - 4px)`
                         }}
-                        className={`absolute left-1 right-1 z-10 px-2 py-1 rounded-lg border-l-2 text-left shadow-md backdrop-blur-md overflow-hidden flex flex-col justify-start transition-transform hover:scale-[1.01] ${style.badge} ${ev.is_completed ? 'opacity-55 line-through' : ''}`}
+                        className={`absolute z-10 hover:z-30 px-1.5 sm:px-2 py-1 rounded-lg border-l-2 text-left shadow-md backdrop-blur-md overflow-hidden transition-transform hover:scale-[1.01] ${
+                          isCompact ? 'flex items-center gap-1.5' : 'flex flex-col justify-start'
+                        } ${style.badge} ${ev.is_completed ? 'opacity-55 line-through' : ''}`}
                         title={`${intervalo} · ${ev.title}`}
                       >
-                        <div className="text-[10px] font-mono opacity-80 leading-none truncate">
-                          {intervalo}
+                        <div className="text-[10px] font-mono opacity-80 leading-none truncate shrink-0">
+                          {isCompact ? String(ev.time).substring(0, 5) : intervalo}
                         </div>
-                        <div className="text-[11px] font-bold truncate mt-0.5 leading-tight">
+                        <div className={`text-[11px] font-bold truncate leading-tight ${isCompact ? '' : 'mt-0.5'}`}>
                           {ev.title}
                         </div>
                       </button>

@@ -14,7 +14,7 @@ const sortAgendaItems = (items = []) =>
     return a.time.localeCompare(b.time);
   });
 
-// "" vira null (a coluna é do tipo TIME no Postgres)
+// "" vira null (evita erro em colunas do tipo TIME no Postgres)
 const normalizarTime = (t) => (typeof t === 'string' && t.trim() !== '' ? t.trim() : null);
 
 // Monta o registro de um INSERT, validando o essencial
@@ -25,10 +25,14 @@ const montarItem = (item, userId) => {
   if (!title) throw new Error('O título do compromisso é obrigatório.');
   if (!isISODate(rest.date)) throw new Error('Data inválida: use o formato AAAA-MM-DD.');
 
+  const time = normalizarTime(rest.time);
+  const end_time = time ? normalizarTime(rest.end_time) : null;
+
   return {
     ...rest,
     title,
-    time: normalizarTime(rest.time),
+    time,
+    end_time,
     category: rest.category || 'evento',
     user_id: userId
   };
@@ -47,7 +51,14 @@ const montarAtualizacao = (u) => {
     if (!isISODate(u.date)) throw new Error('Data inválida: use o formato AAAA-MM-DD.');
     out.date = u.date;
   }
-  if (u.time !== undefined) out.time = normalizarTime(u.time);
+  if (u.time !== undefined) {
+    out.time = normalizarTime(u.time);
+    // Se o horário inicial for apagado, limpa o término para manter consistência
+    if (out.time === null) out.end_time = null;
+  }
+  if (u.end_time !== undefined && out.time !== null) {
+    out.end_time = normalizarTime(u.end_time);
+  }
   if (u.category !== undefined) out.category = u.category || 'evento';
   if (u.is_completed !== undefined) out.is_completed = Boolean(u.is_completed);
   return out;
