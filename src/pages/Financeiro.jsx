@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useFinanceStore } from '../store/useFinanceStore';
 import { useFinanceMetrics } from '../hooks/useFinanceMetrics';
+import FinanceAnalyticsPanel from '../components/FinanceAnalyticsPanel';
 import {
   CATEGORIAS_RECEITA,
   CATEGORIAS_DESPESA,
@@ -50,8 +51,8 @@ const inputCls =
 /* ------------------------------------------------------------------ */
 
 const Money = ({ value, prefix = '', hide }) => (
-  <span className={`transition-all duration-200 ${hide ? 'blur-md select-none' : ''}`}>
-    {prefix}{toBRL(value)}
+  <span className={hide ? 'select-none tracking-wider' : ''}>
+    {hide ? 'R$ •••••' : `${prefix}${toBRL(value)}`}
   </span>
 );
 
@@ -483,13 +484,13 @@ const TransactionRow = ({ t, hideValues, isConfirmingDelete, onEdit, onRequestBa
 
             {!isPendente && baixa?.juros > 0 && (
               <span className="text-[9px] sm:text-[10px] font-mono font-bold px-1.5 sm:px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/30">
-                + {toBRL(baixa.juros)} juros
+                + {hideValues ? 'R$ •••' : toBRL(baixa.juros)} juros
               </span>
             )}
 
             {!isPendente && baixa?.desconto > 0 && (
               <span className="text-[9px] sm:text-[10px] font-mono font-bold px-1.5 sm:px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                - {toBRL(baixa.desconto)} reneg.
+                - {hideValues ? 'R$ •••' : toBRL(baixa.desconto)} reneg.
               </span>
             )}
           </div>
@@ -967,6 +968,18 @@ export default function Financeiro() {
         />
       </div>
 
+      {/* Painel Analítico Interativo */}
+      <FinanceAnalyticsPanel
+        transactions={transactions}
+        filterMonth={filterMonth}
+        filterYear={filterYear}
+        isProjected={isProjected}
+        hideValues={hideValues}
+        activeCategoryFilter={searchTerm}
+        onSelectMonth={(m) => setFilterMonth(m)}
+        onSelectCategory={(cat) => setSearchTerm(cat)}
+      />
+
       <div className="w-full max-w-7xl grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
 
         {/* Coluna Esquerda: Formulário + Gráfico */}
@@ -1263,12 +1276,15 @@ export default function Financeiro() {
           <div className="bg-gradient-to-b from-white/10 to-white/5 border border-white/10 p-5 sm:p-6 rounded-2xl sm:rounded-3xl backdrop-blur-xl shadow-2xl h-[450px] flex flex-col transition-all">
 
             <div className="flex flex-col gap-3 mb-4 border-b border-white/10 pb-3">
-              <div className="flex items-center gap-2 min-w-0">
-                <PieChartIcon className="text-slate-400 w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-                <h2 className="text-sm sm:text-base font-bold text-white truncate">
-                  {chartType === 'despesa' ? 'Mapa de Despesas' : chartType === 'receita' ? 'Mapa de Receitas' : 'Sua Carteira'}
-                  {isProjected && <span className="text-cyan-400 text-xs ml-1">(Projetado)</span>}
-                </h2>
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <PieChartIcon className="text-slate-400 w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+                  <h2 className="text-sm sm:text-base font-bold text-white truncate">
+                    {chartType === 'despesa' ? 'Mapa de Despesas' : chartType === 'receita' ? 'Mapa de Receitas' : 'Sua Carteira'}
+                    {isProjected && <span className="text-cyan-400 text-xs ml-1">(Projetado)</span>}
+                  </h2>
+                </div>
+                <span className="text-[10px] text-slate-500 shrink-0 hidden sm:inline">Clique na fatia</span>
               </div>
 
               <div className="flex bg-black/40 rounded-lg p-1 border border-white/10 w-full">
@@ -1309,6 +1325,11 @@ export default function Financeiro() {
                         dataKey="value"
                         stroke="none"
                         cornerRadius={6}
+                        className="cursor-pointer"
+                        onClick={(entry) => {
+                          if (!entry?.name) return;
+                          setSearchTerm((prev) => (prev === entry.name ? '' : entry.name));
+                        }}
                       >
                         {chartData.map((entry, index) => (
                           <Cell key={`cell-${entry.name ?? index}`} fill={CORES_GRAFICO[index % CORES_GRAFICO.length]} />
