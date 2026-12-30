@@ -1,15 +1,9 @@
 import React, { useState } from 'react';
-import { usePomodoroStore } from '../store/usePomodoroStore';
-import { 
-  Timer, Play, Pause, RotateCcw, Volume2, VolumeX, 
-  PictureInPicture2, Flame 
+import { usePomodoroStore, formatPomodoroTime } from '../store/usePomodoroStore';
+import {
+  Timer, Play, Pause, RotateCcw, Volume2, VolumeX,
+  PictureInPicture2, Flame
 } from 'lucide-react';
-
-export const formatPomodoroTime = (seconds) => {
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-};
 
 export default function PomodoroWidget() {
   const {

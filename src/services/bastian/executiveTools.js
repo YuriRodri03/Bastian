@@ -1,0 +1,598 @@
+// src/services/bastian/executiveTools.js
+import { useFinanceStore } from '../../store/useFinanceStore';
+import { useAgendaStore } from '../../store/useAgendaStore';
+import { useInboxStore } from '../../store/useInboxStore';
+import { useKanbanStore } from '../../store/useKanbanStore';
+import { useFitnessStore } from '../../store/useFitnessStore';
+import { useStageStore } from '../../store/useStageStore';
+import { getLocalTodayISO } from '../../store/storeHelpers';
+import { buscarNaWebComGemini } from '../webSearchService';
+import {
+  CATEGORIA_APORTE,
+  CATEGORIA_RENDIMENTO,
+  CATEGORIA_RESGATE,
+  normalizeDateISO,
+  parseFaturaDescription,
+  serializeFaturaDescription
+} from '../../utils/financeUtils';
+import {
+  norm,
+  parseValor,
+  normalizarData,
+  textoFinanca,
+  textoTitulo,
+  resolverRegistro,
+  resolverCategoriaFinanceira,
+  confirmarAcaoDestrutiva,
+  grupoDe
+} from './helpers';
+import { abrirStageWeb, buscarFontesVisuais, buscarNaWeb } from './webSources';
+
+const RESERVA_MINIMA = 300; // colchão mantido na sugestão de reserva
+const vazio = (v) => !v || v.length === 0;
+
+export const MUTACOES = new Set(['registrar_dado', 'alterar_dado', 'gerenciar_ficha_treino']);
+
+/* ================================================================== */
+/* Relatório executivo (mesmas regras de saldo/receita da tela)        */
+/* ================================================================== */
+
+export const gerarRelatorioExecutivo = () => {
+  const dataHoje = getLocalTodayISO();
+  const mesAtualPrefix = dataHoje.substring(0, 7);
+  const horaAtual = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+  const { transactions, balance, investedBalance, error: erroFinanceiro } = useFinanceStore.getState();
+  const { agendaItems } = useAgendaStore.getState();
+  const { inboxTasks } = useInboxStore.getState();
+  const { tasks: kanbanTasks } = useKanbanStore.getState();
+  const { healthLogs, fichasTreino } = useFitnessStore.getState();
+
+  let receitasPagasMes = 0;
+  let rendimentosMes = 0;
+  let despesasOperacionaisPagasMes = 0;
+  let contasAPagarMes = 0;
+  let contasAReceberMes = 0;
+  let aportesMes = 0;
+  const gastosPorCategoria = {};
+
+  transactions.forEach((t) => {
+    const tDate = t.date ? normalizeDateISO(t.date) : '';
+    if (!tDate.startsWith(mesAtualPrefix)) return;
+
+    const val = Number(t.amount) || 0;
+    const isPago = (t.status || 'pago') === 'pago';
+
+    if (t.type === 'receita') {
+      if (isPago) {
+        if (t.category === CATEGORIA_RENDIMENTO) rendimentosMes += val; // vai direto à carteira, não é receita
+        else if (t.category !== CATEGORIA_RESGATE) receitasPagasMes += val;
+      } else if (t.category !== CATEGORIA_RENDIMENTO) {
+        contasAReceberMes += val; // rendimento pendente não passa pela conta
+      }
+    } else if (t.type === 'despesa') {
+      if (isPago) {
+        if (t.category === CATEGORIA_APORTE) {
+          aportesMes += val;
+        } else {
+          despesasOperacionaisPagasMes += val;
+          gastosPorCategoria[t.category] = (gastosPorCategoria[t.category] || 0) + val;
+        }
+      } else {
+        contasAPagarMes += val;
+      }
+    }
+  });
+
+  const balancoLiquidoMes = receitasPagasMes - despesasOperacionaisPagasMes;
+  const saldoProjetadoFimDoMes = balance + contasAReceberMes - contasAPagarMes;
+  const margemParaReserva = Math.max(0, saldoProjetadoFimDoMes - RESERVA_MINIMA);
+  const r2 = (n) => Number((Number(n) || 0).toFixed(2));
+
+  // Pendências mais próximas primeiro
+  const pendentes = transactions
+    .filter((t) => (t.status || 'pago') === 'pendente')
+    .map((t) => ({ t, data: t.date ? normalizeDateISO(t.date) : '' }))
+    .sort((a, b) => a.data.localeCompare(b.data));
+
+  const contasPendentesLista = pendentes.slice(0, 12).map(({ t, data }) => ({
+    id: t.id,
+    descricao: textoFinanca(t),
+    valor: t.amount,
+    vencimento: t.date,
+    atrasada: !!data && data < dataHoje,
+    tipo: t.type
+  }));
+
+  const compromissosProximos = agendaItems
+    .filter((e) => !e.is_completed && (e.date || '') >= dataHoje)
+    .sort((a, b) => `${a.date}${a.time || ''}`.localeCompare(`${b.date}${b.time || ''}`))
+    .slice(0, 15)
+    .map((e) => ({ id: e.id, titulo: e.title, data: e.date, hora: e.time, categoria: e.category }));
+
+  const tarefasPendentes = inboxTasks
+    .filter((t) => !t.completed)
+    .slice(0, 15)
+    .map((t) => ({ id: t.id, titulo: t.title, data: t.date }));
+
+  const projetosKanban = kanbanTasks.slice(0, 12).map((k) => ({ id: k.id, titulo: k.title, coluna: k.status }));
+
+  // Assume healthLogs do mais recente para o mais antigo
+  const logs = healthLogs || [];
+  const ultimoPesoObj = logs.find((l) => l.type === 'peso');
+  const ultimasMedidas = {};
+  logs
+    .filter((l) => l.type === 'medida')
+    .forEach((m) => {
+      if (!ultimasMedidas[m.title]) ultimasMedidas[m.title] = `${m.value}${m.unit || 'cm'}`;
+    });
+
+  return {
+    data_hoje: dataHoje,
+    hora_atual: horaAtual,
+    ...(erroFinanceiro && {
+      aviso_dados:
+        'Falha ao carregar os lançamentos financeiros: os valores abaixo podem estar incompletos. Não os trate como definitivos.'
+    }),
+    resumo_financeiro: {
+      saldo_atual_em_conta: r2(balance),
+      total_investido_na_carteira: r2(investedBalance),
+      receitas_pagas_no_mes: r2(receitasPagasMes),
+      rendimentos_diretos_na_carteira_no_mes: r2(rendimentosMes),
+      despesas_operacionais_pagas_no_mes: r2(despesasOperacionaisPagasMes),
+      aportes_investidos_no_mes: r2(aportesMes),
+      balanco_operacional_do_mes: r2(balancoLiquidoMes),
+      contas_pendentes_a_pagar_no_mes: r2(contasAPagarMes),
+      contas_a_receber_no_mes: r2(contasAReceberMes),
+      saldo_projetado_apos_pagar_pendencias: r2(saldoProjetadoFimDoMes),
+      sugestao_segura_para_guardar_na_reserva_agora: r2(margemParaReserva),
+      gastos_por_categoria_no_mes: gastosPorCategoria,
+      total_pendencias: pendentes.length,
+      contas_pendentes_detalhadas: contasPendentesLista
+    },
+    produtividade: {
+      compromissos_agenda: compromissosProximos,
+      tarefas_inbox_pendentes: tarefasPendentes,
+      quadro_kanban: projetosKanban
+    },
+    saude_fitness: {
+      fichas_de_treino_atuais: fichasTreino,
+      total_treinos_concluidos: logs.filter((l) => l.type === 'treino').length,
+      ultimo_peso_kg: ultimoPesoObj ? ultimoPesoObj.value : null,
+      medidas_corporais_atuais: ultimasMedidas,
+      ultimos_registros_sono: logs.filter((l) => l.type === 'sono').slice(0, 5),
+      ultimos_registros_humor: logs.filter((l) => l.type === 'humor').slice(0, 5)
+    }
+  };
+};
+
+export const hidratarStoresSeNecessario = async () => {
+  const promises = [];
+  if (vazio(useFinanceStore.getState().transactions)) promises.push(useFinanceStore.getState().fetchTransactions());
+  if (vazio(useAgendaStore.getState().agendaItems)) promises.push(useAgendaStore.getState().fetchAgendaItems());
+  if (vazio(useInboxStore.getState().inboxTasks)) promises.push(useInboxStore.getState().fetchInboxTasks());
+  if (vazio(useKanbanStore.getState().tasks)) promises.push(useKanbanStore.getState().fetchKanbanTasks());
+  if (vazio(useFitnessStore.getState().healthLogs)) promises.push(useFitnessStore.getState().fetchHealthLogs?.());
+  if (promises.length > 0) await Promise.allSettled(promises);
+};
+
+/* ================================================================== */
+/* Ferramentas da IA: cada uma DEVOLVE um resultado (nunca fica sem    */
+/* resposta, senão a conversa ao vivo fica esperando)                  */
+/* ================================================================== */
+
+const gerenciarFichaTreino = (args, { exibirMensagem }) => {
+  const fitness = useFitnessStore.getState();
+  const acao = norm(args.acao || 'criar');
+  const titulo = String(args.titulo || 'Nova Ficha de Treino').trim();
+  const exercicios = Array.isArray(args.exercicios) ? args.exercicios : [];
+
+  switch (acao) {
+    case 'criar': {
+      const ficha = fitness.addFichaTreino(titulo, exercicios);
+      exibirMensagem(`💪 Ficha criada: ${ficha.title} (${ficha.exercicios.length} exercícios)`);
+      return { status: 'sucesso', acao: 'ficha_criada_na_aba_treinos', ficha };
+    }
+    case 'substituir_todas': {
+      if (!confirmarAcaoDestrutiva('substituir_todas')) {
+        return {
+          status: 'confirmacao_necessaria',
+          mensagem:
+            'Isto apaga TODAS as fichas de treino atuais. Pergunte ao Yuri se confirma e, somente se ele confirmar, repita exatamente a mesma chamada.'
+        };
+      }
+      fitness.setFichasTreino([]);
+      const ficha = fitness.addFichaTreino(titulo, exercicios);
+      exibirMensagem(`🔥 Base de fichas recriada: ${ficha.title}`);
+      return { status: 'sucesso', acao: 'base_substituida_e_ficha_criada', ficha };
+    }
+    case 'atualizar': {
+      let ficha = fitness.updateFichaTreino(titulo, {
+        title: titulo,
+        exercicios: exercicios.length > 0 ? exercicios : undefined
+      });
+      if (!ficha) ficha = fitness.addFichaTreino(titulo, exercicios);
+      exibirMensagem(`💪 Ficha atualizada: ${ficha.title}`);
+      return { status: 'sucesso', ficha };
+    }
+    case 'deletar': {
+      if (!fitness.deleteFichaTreino(titulo)) throw new Error(`Ficha "${titulo}" não encontrada.`);
+      exibirMensagem(`🗑️ Ficha removida: ${titulo}`);
+      return { status: 'sucesso', ficha_deletada: titulo };
+    }
+    default:
+      throw new Error(`Ação de ficha desconhecida: "${args.acao}".`);
+  }
+};
+
+const registrarDado = async (args, { exibirMensagem }) => {
+  const entidade = norm(args.entidade);
+  const dados = args.dados || args;
+  const dataHoje = getLocalTodayISO();
+
+  const tituloFinal = String(
+    [dados.titulo, dados.title, dados.descricao, dados.description, dados.modalidade, dados.nome].find(
+      (v) => v && String(v).trim()
+    ) ?? 'Novo Registro'
+  ).trim();
+  const valor = parseValor(dados.valor ?? dados.amount ?? dados.peso ?? dados.duracao);
+  const data = normalizarData(dados.data || dados.date, dataHoje);
+  const hora = dados.hora || dados.time || null;
+  const categoria = dados.categoria || dados.category || null;
+  const statusFinal = norm(dados.status);
+
+  // Lista de exercícios ou entidade de ficha: vira Ficha de Treino (e não tarefa do Inbox)
+  if (
+    ['ficha_treino', 'ficha'].includes(entidade) ||
+    (Array.isArray(dados.exercicios) && dados.exercicios.length > 0)
+  ) {
+    const ficha = useFitnessStore.getState().addFichaTreino(tituloFinal, dados.exercicios || []);
+    exibirMensagem(`💪 Ficha criada: ${ficha.title}`);
+    return { status: 'sucesso', entidade: 'ficha_treino', ficha_criada: ficha };
+  }
+
+  switch (entidade) {
+    case 'agenda':
+    case 'evento':
+    case 'compromisso': {
+      const registro = await useAgendaStore.getState().addAgendaItem({
+        title: tituloFinal,
+        date: data,
+        time: hora,
+        category: categoria || 'evento'
+      });
+      exibirMensagem(`📅 Agenda: ${tituloFinal} (${data})`);
+      return { status: 'sucesso', entidade: 'agenda', registro_criado: registro };
+    }
+
+    case 'inbox':
+    case 'tarefa': {
+      const registro = await useInboxStore.getState().addInboxTask(tituloFinal, data);
+      exibirMensagem(`📥 Tarefa: ${tituloFinal}`);
+      return { status: 'sucesso', entidade: 'inbox', registro_criado: registro };
+    }
+
+    case 'kanban':
+    case 'projeto': {
+      const coluna = ['backlog', 'in-progress', 'done'].includes(statusFinal) ? statusFinal : 'backlog';
+      const registro = await useKanbanStore.getState().addTask(tituloFinal, coluna);
+      exibirMensagem(`📋 Kanban: ${tituloFinal}`);
+      return { status: 'sucesso', entidade: 'kanban', registro_criado: registro };
+    }
+
+    case 'despesa':
+    case 'gasto':
+    case 'receita':
+    case 'ganho': {
+      const tipoPedido = ['despesa', 'gasto'].includes(entidade) ? 'despesa' : 'receita';
+      if (valor <= 0) throw new Error('Valor inválido: informe um valor maior que zero.');
+
+      const { category, type } = resolverCategoriaFinanceira(categoria, tipoPedido);
+      const registro = await useFinanceStore.getState().addTransaction({
+        amount: valor,
+        description: tituloFinal,
+        type,
+        category,
+        date: data,
+        status: statusFinal === 'pendente' ? 'pendente' : 'pago'
+      });
+      exibirMensagem(`${type === 'despesa' ? '💸 Despesa' : '📈 Receita'}: ${tituloFinal} (R$ ${valor.toFixed(2)})`);
+      return {
+        status: 'sucesso',
+        entidade: type,
+        categoria_usada: category,
+        registro_criado: registro,
+        novo_saldo: useFinanceStore.getState().balance
+      };
+    }
+
+    case 'peso': {
+      if (valor <= 0) throw new Error('Peso inválido.');
+      await useFitnessStore.getState().addHealthLog('peso', 'Peso', valor, 'kg');
+      exibirMensagem(`⚖️ Peso registrado: ${valor} kg`);
+      return { status: 'sucesso', valor_kg: valor };
+    }
+
+    case 'treino':
+    case 'treino_concluido': {
+      const duracao = valor > 0 ? valor : 50;
+      await useFitnessStore.getState().concluirFichaTreino(tituloFinal, duracao);
+      exibirMensagem(`🏋️ Treino concluído: ${tituloFinal} (${duracao} min)`);
+      return { status: 'sucesso', treino: tituloFinal };
+    }
+
+    case 'medida': {
+      if (valor <= 0) throw new Error('Medida inválida.');
+      await useFitnessStore.getState().addHealthLog('medida', tituloFinal, valor, 'cm');
+      exibirMensagem(`📏 Medida (${tituloFinal}): ${valor} cm`);
+      return { status: 'sucesso', medida: tituloFinal, valor_cm: valor };
+    }
+
+    case 'sono': {
+      const horas = valor > 0 ? valor : 7.5;
+      await useFitnessStore.getState().addHealthLog('sono', `Sono: ${tituloFinal}`, horas, 'h');
+      exibirMensagem(`🌙 Sono registrado: ${horas}h (${tituloFinal})`);
+      return { status: 'sucesso', horas_dormidas: horas };
+    }
+
+    case 'humor':
+    case 'mente': {
+      const nota = valor >= 1 && valor <= 5 ? valor : 4;
+      await useFitnessStore.getState().addHealthLog('humor', `Humor: ${tituloFinal}`, nota, '/5');
+      exibirMensagem(`🧠 Check-in Mental: ${nota}/5 (${tituloFinal})`);
+      return { status: 'sucesso', nota };
+    }
+
+    default: {
+      const registro = await useInboxStore.getState().addInboxTask(tituloFinal, data);
+      exibirMensagem(`📥 Inbox: ${tituloFinal}`);
+      return {
+        status: 'sucesso',
+        observacao: `Entidade "${args.entidade}" não reconhecida: salvo como tarefa no Inbox.`,
+        registro_criado: registro
+      };
+    }
+  }
+};
+
+const alterarDado = async (args, { exibirMensagem }) => {
+  const acaoBruta = norm(args.acao);
+  const acao = acaoBruta === 'excluir' ? 'deletar' : acaoBruta;
+  const grupo = grupoDe(args.entidade);
+  const rawId = args.id;
+  const novos = args.dados || {};
+
+  if (!grupo) throw new Error(`Entidade desconhecida: "${args.entidade}".`);
+
+  const stores = {
+    inbox: () => ({ lista: useInboxStore.getState().inboxTasks, texto: textoTitulo, rotulo: 'tarefa' }),
+    agenda: () => ({ lista: useAgendaStore.getState().agendaItems, texto: textoTitulo, rotulo: 'compromisso' }),
+    financas: () => ({ lista: useFinanceStore.getState().transactions, texto: textoFinanca, rotulo: 'lançamento' }),
+    kanban: () => ({ lista: useKanbanStore.getState().tasks, texto: textoTitulo, rotulo: 'cartão' }),
+    saude: () => ({
+      lista: useFitnessStore.getState().healthLogs || [],
+      texto: textoTitulo,
+      rotulo: 'registro de saúde'
+    })
+  };
+  const achar = () => {
+    const { lista, texto, rotulo } = stores[grupo]();
+    return resolverRegistro(lista, rawId, texto, rotulo);
+  };
+
+  /* ----------------------------- concluir ----------------------------- */
+  if (acao === 'concluir') {
+    switch (grupo) {
+      case 'ficha': {
+        const duracao = parseValor(novos.valor) || 50;
+        await useFitnessStore.getState().concluirFichaTreino(rawId, duracao);
+        exibirMensagem(`🏋️ Ficha concluída: ${rawId}`);
+        break;
+      }
+      case 'inbox': {
+        await useInboxStore.getState().toggleInboxTask(achar().id, false);
+        exibirMensagem('✅ Tarefa concluída!');
+        break;
+      }
+      case 'agenda': {
+        await useAgendaStore.getState().toggleItemCompletion(achar().id, false);
+        exibirMensagem('✅ Compromisso concluído!');
+        break;
+      }
+      case 'financas': {
+        const t = achar();
+        if ((t.status || 'pago') === 'pago') {
+          return { status: 'sucesso', acao: 'ja_estava_paga', registro: textoFinanca(t) };
+        }
+        await useFinanceStore.getState().toggleTransactionStatus(t.id);
+        exibirMensagem('✅ Conta marcada como paga!');
+        break;
+      }
+      case 'kanban': {
+        await useKanbanStore.getState().moveTask(achar().id, 'done');
+        exibirMensagem('✅ Projeto movido para Concluído!');
+        break;
+      }
+      default:
+        throw new Error(`Não é possível concluir "${args.entidade}".`);
+    }
+    return { status: 'sucesso', acao: 'concluido' };
+  }
+
+  /* ----------------------------- deletar ------------------------------ */
+  if (acao === 'deletar') {
+    let removido = String(rawId);
+    switch (grupo) {
+      case 'ficha':
+        if (!useFitnessStore.getState().deleteFichaTreino(rawId)) throw new Error(`Ficha "${rawId}" não encontrada.`);
+        break;
+      case 'financas': {
+        const t = achar();
+        removido = textoFinanca(t);
+        await useFinanceStore.getState().deleteTransaction(t.id);
+        break;
+      }
+      case 'agenda': {
+        const item = achar();
+        removido = item.title;
+        await useAgendaStore.getState().deleteAgendaItem(item.id);
+        break;
+      }
+      case 'inbox': {
+        const item = achar();
+        removido = item.title;
+        await useInboxStore.getState().deleteInboxTask(item.id);
+        break;
+      }
+      case 'kanban': {
+        const item = achar();
+        removido = item.title;
+        await useKanbanStore.getState().deleteTask(item.id);
+        break;
+      }
+      case 'saude': {
+        const item = achar();
+        removido = item.title;
+        await useFitnessStore.getState().deleteHealthLog(item.id);
+        break;
+      }
+      default:
+        throw new Error(`Não é possível excluir "${args.entidade}".`);
+    }
+    exibirMensagem(`🗑️ Removido: ${removido}`);
+    return { status: 'sucesso', acao: 'deletado', removido };
+  }
+
+  /* ----------------------------- atualizar ---------------------------- */
+  if (acao === 'atualizar') {
+    const novoTitulo = novos.titulo || novos.title || novos.descricao;
+    const novaData = novos.data || novos.date;
+    const novaHora = novos.hora || novos.time;
+
+    switch (grupo) {
+      case 'ficha': {
+        const ficha = useFitnessStore.getState().updateFichaTreino(rawId, {
+          title: novoTitulo || rawId,
+          exercicios: novos.exercicios
+        });
+        if (!ficha) throw new Error(`Ficha "${rawId}" não encontrada.`);
+        exibirMensagem(`💪 Ficha atualizada: ${ficha.title}`);
+        break;
+      }
+      case 'inbox': {
+        const updates = {};
+        if (novoTitulo) updates.title = novoTitulo;
+        if (novaData) updates.date = normalizarData(novaData);
+        await useInboxStore.getState().updateInboxTask(achar().id, updates);
+        exibirMensagem('✏️ Tarefa atualizada!');
+        break;
+      }
+      case 'agenda': {
+        const updates = {};
+        if (novoTitulo) updates.title = novoTitulo;
+        if (novaData) updates.date = normalizarData(novaData);
+        if (novaHora) updates.time = novaHora;
+        await useAgendaStore.getState().updateAgendaItem(achar().id, updates);
+        exibirMensagem('✏️ Compromisso atualizado!');
+        break;
+      }
+      case 'financas': {
+        const original = achar();
+        const { mainTitle, items } = parseFaturaDescription(original.description, original.category);
+
+        let { category, type } = original;
+        if (novos.categoria) ({ category, type } = resolverCategoriaFinanceira(novos.categoria, original.type));
+
+        let amount = Number(original.amount);
+        if (novos.valor !== undefined) {
+          amount = parseValor(novos.valor);
+          if (amount <= 0) throw new Error('Valor inválido: informe um valor maior que zero.');
+        }
+
+        const statusNovo = norm(novos.status);
+        await useFinanceStore.getState().updateTransaction({
+          ...original,
+          description: serializeFaturaDescription(novoTitulo ? String(novoTitulo).trim() : mainTitle, category, items),
+          amount,
+          type,
+          category,
+          date: novaData ? normalizarData(novaData, original.date) : original.date,
+          status: ['pago', 'pendente'].includes(statusNovo) ? statusNovo : original.status
+        });
+        exibirMensagem('✏️ Transação atualizada!');
+        break;
+      }
+      case 'kanban': {
+        const card = achar();
+        if (novos.status) await useKanbanStore.getState().moveTask(card.id, novos.status);
+        if (novoTitulo) await useKanbanStore.getState().updateTask(card.id, { title: novoTitulo });
+        exibirMensagem('🔄 Cartão Kanban atualizado.');
+        break;
+      }
+      default:
+        throw new Error(`Não é possível atualizar "${args.entidade}".`);
+    }
+    return { status: 'sucesso', acao: 'atualizado' };
+  }
+
+  throw new Error(`Ação desconhecida: "${args.acao}". Use concluir, deletar ou atualizar.`);
+};
+
+const consultarDados = (args, { exibirMensagem }) => {
+  const relatorio = gerarRelatorioExecutivo();
+  exibirMensagem(`📊 Consultando base (${args.entidade || 'geral'})...`);
+
+  const grupo = grupoDe(args.entidade);
+  let recorte = relatorio;
+
+  if (grupo === 'financas') {
+    recorte = relatorio.resumo_financeiro;
+    useStageStore.getState().openStage('financas_resumo', relatorio.resumo_financeiro, 'Resumo Financeiro');
+  } else if (grupo === 'ficha' || grupo === 'saude') {
+    recorte = relatorio.saude_fitness;
+  } else if (['agenda', 'inbox', 'kanban'].includes(grupo)) {
+    recorte = relatorio.produtividade;
+  } else {
+    useStageStore.getState().openStage('financas_resumo', relatorio.resumo_financeiro, 'Visão Geral Financeira');
+  }
+
+  return relatorio.aviso_dados ? { aviso_dados: relatorio.aviso_dados, ...recorte } : recorte;
+};
+
+export const executarFerramenta = async (name, args, ctx) => {
+  switch (name) {
+    case 'pesquisar_internet': {
+      const consulta = String(args.consulta || args.query || '').trim();
+      ctx.exibirMensagem(`🌐 Pesquisando na web: "${consulta}"...`);
+      const profundidade = args.profundidade === 'rapida' ? 'rapida' : 'detalhada';
+
+      // Roda a Edge Function e as APIs estruturadas do Stage em paralelo
+      const [resultadoGemini, visuais] = await Promise.all([
+        buscarNaWebComGemini(consulta, profundidade),
+        buscarFontesVisuais(consulta)
+      ]);
+
+      abrirStageWeb(consulta, visuais);
+
+      let resultado = resultadoGemini;
+      if (resultado.status !== 'sucesso') {
+        resultado = await buscarNaWeb(consulta, visuais);
+      }
+
+      if (resultado.fontes_consultadas?.length) {
+        ctx.exibirMensagem(`🌐 Fonte: ${resultado.fontes_consultadas[0]}`);
+      }
+      return resultado;
+    }
+    case 'gerenciar_ficha_treino':
+      return gerenciarFichaTreino(args, ctx);
+    case 'registrar_dado':
+      return registrarDado(args, ctx);
+    case 'alterar_dado':
+      return alterarDado(args, ctx);
+    case 'consultar_dados':
+      return consultarDados(args, ctx);
+    default:
+      return { status: 'erro', mensagem: `Ferramenta desconhecida: ${name}` };
+  }
+};

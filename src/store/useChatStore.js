@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { supabase } from '../lib/supabase';
 import { useAuthStore } from './useAuthStore';
 
-export const useChatStore = create((set, get) => ({
+export const useChatStore = create((set) => ({
   mensagensRecentes: [],
 
   fetchMemoria: async () => {
@@ -17,7 +17,7 @@ export const useChatStore = create((set, get) => ({
       .limit(5); // Lembra das últimas 5 interações
 
     if (data) {
-      set({ mensagensRecentes: data.map(d => d.texto).reverse() });
+      set({ mensagensRecentes: data.map((d) => d.texto).reverse() });
     }
   },
 
@@ -26,11 +26,13 @@ export const useChatStore = create((set, get) => ({
     if (!userId) return;
 
     // Atualiza a interface instantaneamente
-    set(state => ({
+    set((state) => ({
       mensagensRecentes: [...state.mensagensRecentes, texto].slice(-5)
     }));
 
     // Salva na nuvem silenciosamente
     await supabase.from('bastian_memory').insert([{ user_id: userId, texto }]);
-  }
+  },
+
+  reset: () => set({ mensagensRecentes: [] })
 }));

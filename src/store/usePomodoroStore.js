@@ -1,5 +1,14 @@
 import { create } from 'zustand';
 
+export const formatPomodoroTime = (seconds) => {
+  const safe = Math.max(0, Number(seconds) || 0);
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+};
+
+let toastTimer = null;
+
 // Gerador de alerta sonoro suave via Web Audio API (Zero arquivos externos)
 const playNotificationSound = () => {
   try {
@@ -23,6 +32,11 @@ const playNotificationSound = () => {
       osc.start(ctx.currentTime + idx * 0.14);
       osc.stop(ctx.currentTime + idx * 0.14 + 0.45);
     });
+
+    // Encerra o AudioContext ao fim do acorde para evitar vazamento de instâncias no navegador
+    setTimeout(() => {
+      if (ctx.state !== 'closed') ctx.close().catch(() => {});
+    }, 1100);
   } catch (e) {
     console.warn('Áudio bloqueado pelo navegador:', e);
   }
@@ -45,8 +59,9 @@ export const usePomodoroStore = create((set, get) => ({
   toast: { show: false, message: '' },
 
   showToast: (message) => {
+    clearTimeout(toastTimer);
     set({ toast: { show: true, message } });
-    setTimeout(() => {
+    toastTimer = setTimeout(() => {
       set({ toast: { show: false, message: '' } });
     }, 4500);
   },

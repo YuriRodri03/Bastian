@@ -1,7 +1,6 @@
 // src/App.jsx
-import React, { Component, useEffect, useState } from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
-import { supabase } from './lib/supabase';
+import React, { Component, Suspense, lazy, useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 
 // IMPORTS DOS STORES ZUSTAND
@@ -16,16 +15,17 @@ import { useChatStore } from './store/useChatStore';
 // IMPORT DO SERVIÇO DE PUSH NOTIFICATION
 import { sincronizarPushSeJaPermitido } from './services/pushService';
 
-// IMPORTS DAS PÁGINAS E COMPONENTES
+// IMPORTS DOS COMPONENTES GLOBAIS E PÁGINAS (CODE-SPLITTING)
 import Login from './pages/Login';
-import Dashboard from './pages/Dashboard';
-import Financeiro from './pages/Financeiro';
-import Agenda from './pages/Agenda';
-import Treino from './pages/Treino';
 import Navbar from './components/Navbar';
 import BarraComandoIA from './components/BarraComandoIA';
 import BastianStage from './components/BastianStage';
 import FloatingPomodoro from './components/FloatingPomodoro';
+
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Financeiro = lazy(() => import('./pages/Financeiro'));
+const Agenda = lazy(() => import('./pages/Agenda'));
+const Treino = lazy(() => import('./pages/Treino'));
 
 // =====================================================================
 // 1. REGISTRO DO SERVICE WORKER (Bastian Notifier)
@@ -44,28 +44,7 @@ if ('serviceWorker' in navigator && 'PushManager' in window) {
 }
 
 // =====================================================================
-// 2. FUNÇÃO GLOBAL DE DISPARO NATIVO (Apenas para boas-vindas)
-// =====================================================================
-export const dispararNotificacaoBastian = (titulo, mensagem) => {
-  if ('Notification' in window && Notification.permission === 'granted') {
-    navigator.serviceWorker.ready
-      .then((registration) => {
-        registration.showNotification(titulo, {
-          body: mensagem,
-          icon: '/icon-192x192.png',
-          badge: '/icon-192x192.png',
-          vibrate: [200, 100, 200, 100, 200],
-          requireInteraction: true
-        });
-      })
-      .catch(() => {
-        new Notification(titulo, { body: mensagem });
-      });
-  }
-};
-
-// =====================================================================
-// 3. ERROR BOUNDARY (Impede que um erro isolado derrube o app inteiro)
+// 2. ERROR BOUNDARY (Impede que um erro isolado derrube o app inteiro)
 // =====================================================================
 class AppErrorBoundary extends Component {
   constructor(props) {
@@ -103,6 +82,15 @@ class AppErrorBoundary extends Component {
   }
 }
 
+function PageLoader() {
+  return (
+    <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 text-cyan-400 font-mono">
+      <div className="w-8 h-8 border-2 border-cyan-500/30 border-t-cyan-400 rounded-full animate-spin" />
+      <span className="text-xs tracking-widest uppercase text-cyan-500/70">Carregando módulo...</span>
+    </div>
+  );
+}
+
 function App() {
   const { user, initialize, isLoading } = useAuthStore();
 
@@ -113,9 +101,7 @@ function App() {
   const fetchHealthLogs = useFitnessStore((state) => state.fetchHealthLogs);
   const fetchMemoria = useChatStore((state) => state.fetchMemoria);
 
-  const [showLoading, setShowLoading] = useState(true);
-
-  // MOTOR 1: INICIALIZAÇÃO DE AUTENTICAÇÃO
+  // MOTOR 1: INICIALIZAÇÃO DE AUTENTICAÇÃO (com vigia único dentro do useAuthStore)
   useEffect(() => {
     initialize();
   }, [initialize]);
@@ -135,34 +121,7 @@ function App() {
     sincronizarPushSeJaPermitido();
   }, [user, fetchAgendaItems, fetchTransactions, fetchInboxTasks, fetchKanbanTasks, fetchHealthLogs, fetchMemoria]);
 
-  // Vigia de Autenticação do Supabase
-  useEffect(() => {
-    const {
-      data: { subscription }
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_OUT' || !session) {
-        useAuthStore.setState({ user: null });
-      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
-        useAuthStore.setState({ user: session.user });
-      }
-    });
-
-    return () => subscription.unsubscribe();
-  }, []);
-
-  // Controle de tempo mínimo da animação cibernética
-  useEffect(() => {
-    if (isLoading) {
-      setShowLoading(true);
-    } else {
-      const timer = setTimeout(() => {
-        setShowLoading(false);
-      }, 3000);
-      return () => clearTimeout(timer);
-    }
-  }, [isLoading]);
-
-  if (showLoading) {
+  if (isLoading) {
     return (
       <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center relative overflow-hidden font-mono select-none">
         <div className="absolute inset-0 bg-[linear-gradient(to_right,#06b6d40a_1px,transparent_1px),linear-gradient(to_bottom,#06b6d40a_1px,transparent_1px)] bg-[size:4rem_4rem]"></div>
@@ -187,12 +146,6 @@ function App() {
             <p className="text-cyan-500/70 text-xs tracking-widest uppercase animate-pulse">
               Inicializando rede neural e protocolos...
             </p>
-            <div className="flex gap-2 justify-center mt-4 opacity-70">
-              <div className="w-12 h-1 bg-cyan-500/60 animate-pulse"></div>
-              <div className="w-4 h-1 bg-cyan-500/60 animate-pulse delay-75"></div>
-              <div className="w-8 h-1 bg-cyan-500/60 animate-pulse delay-150"></div>
-              <div className="w-20 h-1 bg-cyan-500/60 animate-pulse delay-300"></div>
-            </div>
           </div>
         </div>
       </div>
@@ -220,13 +173,16 @@ function App() {
 
       <main className="bg-slate-950 min-h-screen text-slate-100 pb-24">
         <AppErrorBoundary>
-          <Routes>
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/financeiro" element={<Financeiro />} />
-            <Route path="/agenda" element={<Agenda />} />
-            <Route path="/treino" element={<Treino />} />
-          </Routes>
+          <Suspense fallback={<PageLoader />}>
+            <Routes>
+              <Route path="/" element={<Dashboard />} />
+              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/financeiro" element={<Financeiro />} />
+              <Route path="/agenda" element={<Agenda />} />
+              <Route path="/treino" element={<Treino />} />
+              <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            </Routes>
+          </Suspense>
         </AppErrorBoundary>
       </main>
 
