@@ -80,6 +80,8 @@ export class GerenciadorDeAudio {
     this.source = null;
     this.workletNode = null;
     this.analyser = null;
+    this.outputAnalyser = null;
+    this.lastLevelEmitAt = 0;
 
     this.nextPlayTime = 0;
     this.isTalking = false;
@@ -248,12 +250,18 @@ export class GerenciadorDeAudio {
 
   /* ----------------------------- Captura ------------------------------ */
 
-  async inicializar(onPcmData, onSilenceDetected, onStartTalking) {
+  async inicializar(onPcmData, onSilenceDetected, onStartTalking, onAudioLevel) {
     this.encerrado = false;
 
     const ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
     this.audioContext = ctx;
     if (ctx.state === 'suspended') await ctx.resume();
+
+    // Analisador para a voz reproduzida pelo Bastian (alimenta o orbe/waveform reativo)
+    this.outputAnalyser = ctx.createAnalyser();
+    this.outputAnalyser.fftSize = 256;
+    this.outputAnalyser.smoothingTimeConstant = 0.4;
+    this.outputAnalyser.connect(ctx.destination);
 
     // Junta 512 amostras por pacote antes de enviar
     const codigoDoProcessador = `
@@ -310,7 +318,26 @@ export class GerenciadorDeAudio {
     this.source.connect(this.analyser);
 
     const freqData = new Uint8Array(this.analyser.frequencyBinCount);
+    const outFreqData = new Uint8Array(this.outputAnalyser.frequencyBinCount);
     const timeData = new Float32Array(this.analyser.fftSize);
+
+    const extrairBarras = (bins, gain = 1.6) => {
+      const bandas = 5;
+      const maxIdx = Math.min(bins.length, 64);
+      const passo = Math.max(1, Math.floor(maxIdx / bandas));
+      const barras = [];
+      let total = 0;
+      for (let b = 0; b < bandas; b++) {
+        let acc = 0;
+        for (let j = 0; j < passo; j++) {
+          acc += bins[b * passo + j] || 0;
+        }
+        const normVal = Math.min(1, (acc / passo / 255) * gain);
+        barras.push(Number(normVal.toFixed(2)));
+        total += normVal;
+      }
+      return { level: Math.min(1, Number((total / bandas).toFixed(2))), bars: barras };
+    };
 
     const monitorarVolume = () => {
       if (!this.analyser) return;
@@ -322,6 +349,19 @@ export class GerenciadorDeAudio {
 
       const isPlaying = this.isPlaying();
       const limiteDinamico = isPlaying ? 45 : 14;
+
+      if (onAudioLevel) {
+        const agora = Date.now();
+        if (agora - this.lastLevelEmitAt >= 50) {
+          this.lastLevelEmitAt = agora;
+          if (isPlaying && this.outputAnalyser) {
+            this.outputAnalyser.getByteFrequencyData(outFreqData);
+            onAudioLevel({ ...extrairBarras(outFreqData, 1.5), source: 'ai' });
+          } else {
+            onAudioLevel({ ...extrairBarras(freqData, 2.2), source: 'mic' });
+          }
+        }
+      }
 
       if (volumeMedio > limiteDinamico) {
         this.framesDeRuido++;
@@ -405,7 +445,7 @@ export class GerenciadorDeAudio {
 
     const reprodutor = this.audioContext.createBufferSource();
     reprodutor.buffer = audioBuffer;
-    reprodutor.connect(this.audioContext.destination);
+    reprodutor.connect(this.outputAnalyser || this.audioContext.destination);
 
     const tempoAtual = this.audioContext.currentTime;
     if (tempoAtual >= this.nextPlayTime) this.nextPlayTime = tempoAtual + 0.1;
@@ -458,6 +498,7 @@ export class GerenciadorDeAudio {
         this.workletNode.disconnect();
       }
       if (this.analyser) this.analyser.disconnect();
+      if (this.outputAnalyser) this.outputAnalyser.disconnect();
       if (this.source) this.source.disconnect();
     } catch { /* nós já desconectados */ }
 
@@ -467,6 +508,7 @@ export class GerenciadorDeAudio {
 
     this.workletNode = null;
     this.analyser = null;
+    this.outputAnalyser = null;
     this.source = null;
     this.activeSources = [];
     this.nextPlayTime = 0;
