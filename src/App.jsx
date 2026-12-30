@@ -33,6 +33,7 @@ const Agenda = lazy(() => import('./pages/Agenda'));
 const Treino = lazy(() => import('./pages/Treino'));
 const BastianStage = lazy(() => import('./components/BastianStage'));
 const MemoryModal = lazy(() => import('./components/MemoryModal'));
+const BastianChatDrawer = lazy(() => import('./components/BastianChatDrawer'));
 
 // =====================================================================
 // 1. REGISTRO DO SERVICE WORKER (Bastian Notifier + Offline PWA)
@@ -119,9 +120,24 @@ function App() {
   const { user, initialize, isLoading } = useAuthStore();
   const isStageOpen = useStageStore((state) => state.isOpen);
   const isMemoryModalOpen = useUiStore((state) => state.memoryModalOpen);
+  const isChatDrawerOpen = useUiStore((state) => state.chatDrawerOpen);
   const [isOffline, setIsOffline] = useState(
     () => typeof navigator !== 'undefined' && navigator.onLine === false
   );
+
+  // Atalho global Ctrl+Shift+B / Cmd+Shift+B para abrir o Chat Silencioso do Bastian
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        const ui = useUiStore.getState();
+        if (ui.chatDrawerOpen) ui.closeChatDrawer();
+        else ui.openChatDrawer();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const fetchAgendaItems = useAgendaStore((state) => state.fetchAgendaItems);
   const fetchTransactions = useFinanceStore((state) => state.fetchTransactions);
@@ -265,6 +281,11 @@ function App() {
       {isMemoryModalOpen && (
         <Suspense fallback={null}>
           <MemoryModal />
+        </Suspense>
+      )}
+      {isChatDrawerOpen && (
+        <Suspense fallback={null}>
+          <BastianChatDrawer />
         </Suspense>
       )}
       <CommandPalette />

@@ -4,6 +4,7 @@ import { useAuthStore } from './useAuthStore';
 
 export const useChatStore = create((set) => ({
   mensagensRecentes: [],
+  silentMessages: [],
 
   fetchMemoria: async () => {
     const userId = useAuthStore.getState().user?.id;
@@ -34,5 +35,19 @@ export const useChatStore = create((set) => ({
     await supabase.from('bastian_memory').insert([{ user_id: userId, texto }]);
   },
 
-  reset: () => set({ mensagensRecentes: [] })
+  appendSilentMessage: (msg) =>
+    set((state) => ({
+      silentMessages: [
+        ...state.silentMessages,
+        {
+          id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          createdAt: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+          ...msg
+        }
+      ].slice(-40)
+    })),
+
+  clearSilentMessages: () => set({ silentMessages: [] }),
+
+  reset: () => set({ mensagensRecentes: [], silentMessages: [] })
 }));
