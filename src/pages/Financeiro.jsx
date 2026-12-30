@@ -30,12 +30,14 @@ import {
 } from 'lucide-react';
 import { transactionsToCSV, downloadFile } from '../utils/exportData';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend } from 'recharts';
+import { useUiStore } from '../store/useUiStore';
 
-const HIDE_KEY = 'financeiro:hideValues';
 const CARD_CATEGORY = 'Cartão de Crédito';
 
 export default function Financeiro() {
   const { transactions, addTransaction, deleteTransaction, updateTransaction, fetchTransactions, isLoading, error: storeError } = useFinanceStore();
+  const hideValues = useUiStore((s) => s.privacyMode);
+  const toggleHideValues = useUiStore((s) => s.togglePrivacyMode);
   const formRef = useRef(null);
   const cartIdRef = useRef(0);
   const confirmTimerRef = useRef(null);
@@ -68,9 +70,6 @@ export default function Financeiro() {
 
   // ESTADOS GERAIS, PRIVACIDADE E FILTROS
   const [isProjected, setIsProjected] = useState(false);
-  const [hideValues, setHideValues] = useState(() => {
-    try { return localStorage.getItem(HIDE_KEY) === '1'; } catch { return false; }
-  });
   const [chartType, setChartType] = useState('despesa');
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('todos');
@@ -79,10 +78,6 @@ export default function Financeiro() {
 
   const [filterMonth, setFilterMonth] = useState(() => String(new Date().getMonth() + 1).padStart(2, '0'));
   const [filterYear, setFilterYear] = useState(() => String(new Date().getFullYear()));
-
-  useEffect(() => {
-    try { localStorage.setItem(HIDE_KEY, hideValues ? '1' : '0'); } catch { /* storage indisponível */ }
-  }, [hideValues]);
 
   // HOOK DE MÉTRICAS E MOTOR FINANCEIRO
   const {
@@ -333,7 +328,7 @@ export default function Financeiro() {
 
           <button
             type="button"
-            onClick={() => setHideValues((v) => !v)}
+            onClick={toggleHideValues}
             title={hideValues ? 'Mostrar valores' : 'Ocultar valores'}
             aria-label={hideValues ? 'Mostrar valores' : 'Ocultar valores'}
             aria-pressed={hideValues}

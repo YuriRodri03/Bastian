@@ -5,6 +5,9 @@ import { useInboxStore } from '../../store/useInboxStore';
 import { useKanbanStore } from '../../store/useKanbanStore';
 import { useFitnessStore } from '../../store/useFitnessStore';
 import { useStageStore } from '../../store/useStageStore';
+import { usePomodoroStore, formatPomodoroTime } from '../../store/usePomodoroStore';
+import { useMemoryStore } from '../../store/useMemoryStore';
+import { useUiStore } from '../../store/useUiStore';
 import { getLocalTodayISO } from '../../store/storeHelpers';
 import { buscarNaWebComGemini } from '../webSearchService';
 import {
@@ -31,7 +34,14 @@ import { abrirStageWeb, buscarFontesVisuais, buscarNaWeb } from './webSources';
 const RESERVA_MINIMA = 300; // colchão mantido na sugestão de reserva
 const vazio = (v) => !v || v.length === 0;
 
-export const MUTACOES = new Set(['registrar_dado', 'alterar_dado', 'gerenciar_ficha_treino']);
+export const MUTACOES = new Set([
+  'registrar_dado',
+  'alterar_dado',
+  'gerenciar_ficha_treino',
+  'memorizar_fato',
+  'esquecer_fato',
+  'controlar_sistema'
+]);
 
 /* ================================================================== */
 /* Relatório executivo (mesmas regras de saldo/receita da tela)        */
@@ -162,6 +172,19 @@ export const gerarRelatorioExecutivo = () => {
       medidas_corporais_atuais: ultimasMedidas,
       ultimos_registros_sono: logs.filter((l) => l.type === 'sono').slice(0, 5),
       ultimos_registros_humor: logs.filter((l) => l.type === 'humor').slice(0, 5)
+    },
+    memorias_longo_prazo: (useMemoryStore.getState().memories || []).slice(0, 30).map((m) => ({
+      id: m.id,
+      categoria: m.category,
+      fato: m.content
+    })),
+    sistema: {
+      modo_privacidade_valores: useUiStore.getState().privacyMode,
+      pomodoro: {
+        modo: usePomodoroStore.getState().pomodoroMode,
+        rodando: usePomodoroStore.getState().isRunning,
+        tempo_restante: formatPomodoroTime(usePomodoroStore.getState().timeLeft)
+      }
     }
   };
 };
@@ -173,6 +196,7 @@ export const hidratarStoresSeNecessario = async () => {
   if (vazio(useInboxStore.getState().inboxTasks)) promises.push(useInboxStore.getState().fetchInboxTasks());
   if (vazio(useKanbanStore.getState().tasks)) promises.push(useKanbanStore.getState().fetchKanbanTasks());
   if (vazio(useFitnessStore.getState().healthLogs)) promises.push(useFitnessStore.getState().fetchHealthLogs?.());
+  if (vazio(useMemoryStore.getState().memories)) promises.push(useMemoryStore.getState().fetchMemories?.());
   if (promises.length > 0) await Promise.allSettled(promises);
 };
 
@@ -538,14 +562,188 @@ const alterarDado = async (args, { exibirMensagem }) => {
   throw new Error(`Ação desconhecida: "${args.acao}". Use concluir, deletar ou atualizar.`);
 };
 
+const ROTAS_SISTEMA = {
+  dashboard: '/dashboard',
+  inicio: '/dashboard',
+  home: '/dashboard',
+  painel: '/dashboard',
+  financeiro: '/financeiro',
+  financas: '/financeiro',
+  dinheiro: '/financeiro',
+  agenda: '/agenda',
+  tarefas: '/agenda',
+  kanban: '/agenda',
+  calendario: '/agenda',
+  treino: '/treino',
+  treinos: '/treino',
+  saude: '/treino',
+  academia: '/treino'
+};
+
+const MODOS_POMODORO = {
+  foco: 'foco',
+  pausa_curta: 'pausa_curta',
+  pausa: 'pausa_curta',
+  curta: 'pausa_curta',
+  pausa_longa: 'pausa_longa',
+  longa: 'pausa_longa'
+};
+
+const controlarSistema = (args, { exibirMensagem }) => {
+  const acao = norm(args.acao);
+
+  switch (acao) {
+    case 'navegar': {
+      const destinoRaw = norm(args.destino);
+      const path = ROTAS_SISTEMA[destinoRaw];
+      if (!path) {
+        throw new Error(`Destino desconhecido: "${args.destino}". Use dashboard, financeiro, agenda ou treino.`);
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('bastian:navigate', { detail: { path } }));
+      }
+      exibirMensagem(`🧭 Abrindo ${path.replace('/', '')}...`);
+      return { status: 'sucesso', acao: 'navegado', path };
+    }
+
+    case 'pomodoro_iniciar': {
+      const pom = usePomodoroStore.getState();
+      const modo = MODOS_POMODORO[norm(args.modo)] || null;
+      const minutos = Number(args.minutos);
+
+      if (modo && pom.pomodoroMode !== modo) {
+        pom.switchMode(modo);
+      }
+      if (!Number.isNaN(minutos) && minutos > 0) {
+        const clampedMins = Math.min(180, Math.max(1, Math.round(minutos)));
+        usePomodoroStore.getState().setCustomDuration(clampedMins * 60);
+      }
+
+      const atual = usePomodoroStore.getState();
+      atual.setFloatingPinned(true);
+      if (!atual.isRunning) {
+        atual.toggleRunning();
+      }
+
+      const finalState = usePomodoroStore.getState();
+      const tempo = formatPomodoroTime(finalState.timeLeft);
+      exibirMensagem(`⏱️ Pomodoro (${finalState.pomodoroMode}) iniciado: ${tempo}`);
+      return {
+        status: 'sucesso',
+        acao: 'pomodoro_iniciado',
+        modo: finalState.pomodoroMode,
+        tempo_restante: tempo
+      };
+    }
+
+    case 'pomodoro_pausar': {
+      const pom = usePomodoroStore.getState();
+      if (pom.isRunning) pom.toggleRunning();
+      const tempo = formatPomodoroTime(usePomodoroStore.getState().timeLeft);
+      exibirMensagem(`⏸️ Pomodoro pausado em ${tempo}`);
+      return { status: 'sucesso', acao: 'pomodoro_pausado', tempo_restante: tempo };
+    }
+
+    case 'pomodoro_resetar': {
+      usePomodoroStore.getState().resetTimer();
+      const tempo = formatPomodoroTime(usePomodoroStore.getState().timeLeft);
+      exibirMensagem(`🔄 Pomodoro reiniciado (${tempo})`);
+      return { status: 'sucesso', acao: 'pomodoro_resetado', tempo_restante: tempo };
+    }
+
+    case 'pomodoro_modo': {
+      const modo = MODOS_POMODORO[norm(args.modo)];
+      if (!modo) throw new Error('Modo inválido. Use foco, pausa_curta ou pausa_longa.');
+      usePomodoroStore.getState().switchMode(modo);
+      if (args.ativar === true) {
+        usePomodoroStore.getState().setFloatingPinned(true);
+        usePomodoroStore.getState().toggleRunning();
+      }
+      const tempo = formatPomodoroTime(usePomodoroStore.getState().timeLeft);
+      exibirMensagem(`⏱️ Modo Pomodoro alterado para ${modo} (${tempo})`);
+      return { status: 'sucesso', acao: 'pomodoro_modo', modo, tempo_restante: tempo };
+    }
+
+    case 'modo_privacidade': {
+      const ui = useUiStore.getState();
+      if (typeof args.ativar === 'boolean') ui.setPrivacyMode(args.ativar);
+      else ui.togglePrivacyMode();
+      const ativo = useUiStore.getState().privacyMode;
+      exibirMensagem(ativo ? '🔒 Modo privacidade ativado (valores ocultos).' : '👁️ Modo privacidade desativado (valores visíveis).');
+      return { status: 'sucesso', modo_privacidade: ativo };
+    }
+
+    case 'stage_fechar': {
+      useStageStore.getState().closeStage();
+      exibirMensagem('✨ Painel Stage fechado.');
+      return { status: 'sucesso', acao: 'stage_fechado' };
+    }
+
+    case 'abrir_memorias': {
+      useUiStore.getState().openMemoryModal();
+      exibirMensagem('🧠 Abrindo memórias de longo prazo...');
+      return {
+        status: 'sucesso',
+        acao: 'memorias_abertas',
+        total_memorias: useMemoryStore.getState().memories.length
+      };
+    }
+
+    default:
+      throw new Error(`Ação de sistema desconhecida: "${args.acao}".`);
+  }
+};
+
+const memorizarFato = async (args, { exibirMensagem }) => {
+  const fato = String(args.fato || args.conteudo || args.content || '').trim();
+  if (!fato) throw new Error('Informe o fato que deve ser memorizado.');
+  const categoria = args.categoria || args.category || 'geral';
+
+  const { memory, duplicated } = await useMemoryStore.getState().addMemory({
+    content: fato,
+    category: categoria
+  });
+
+  exibirMensagem(duplicated ? `🧠 Já estava memorizado: "${memory.content}"` : `🧠 Memorizado: "${memory.content}"`);
+  return {
+    status: 'sucesso',
+    duplicado: duplicated,
+    memoria: { id: memory.id, categoria: memory.category, fato: memory.content }
+  };
+};
+
+const esquecerFato = async (args, { exibirMensagem }) => {
+  const termo = String(args.termo_ou_id || args.id || args.fato || '').trim();
+  if (!termo) throw new Error('Informe qual memória deseja esquecer.');
+
+  const matches = useMemoryStore.getState().findMemoriesByQuery(termo);
+  if (matches.length === 0) {
+    return { status: 'sem_resultados', mensagem: `Não encontrei nenhuma memória relacionada a "${termo}".` };
+  }
+  if (matches.length > 1) {
+    return {
+      status: 'ambiguo',
+      mensagem: `Encontrei ${matches.length} memórias parecidas com "${termo}". Pergunte ao Yuri qual apagar e chame novamente usando o id.`,
+      candidatos: matches.slice(0, 5).map((m) => ({ id: m.id, categoria: m.category, fato: m.content }))
+    };
+  }
+
+  const removida = await useMemoryStore.getState().deleteMemory(matches[0].id);
+  exibirMensagem(`🧹 Memória removida: "${removida.content}"`);
+  return { status: 'sucesso', acao: 'esquecido', fato: removida.content };
+};
+
 const consultarDados = (args, { exibirMensagem }) => {
   const relatorio = gerarRelatorioExecutivo();
   exibirMensagem(`📊 Consultando base (${args.entidade || 'geral'})...`);
 
+  const entidadeNorm = norm(args.entidade);
   const grupo = grupoDe(args.entidade);
   let recorte = relatorio;
 
-  if (grupo === 'financas') {
+  if (entidadeNorm === 'memorias' || entidadeNorm === 'memoria') {
+    recorte = { memorias_longo_prazo: relatorio.memorias_longo_prazo };
+  } else if (grupo === 'financas') {
     recorte = relatorio.resumo_financeiro;
     useStageStore.getState().openStage('financas_resumo', relatorio.resumo_financeiro, 'Resumo Financeiro');
   } else if (grupo === 'ficha' || grupo === 'saude') {
@@ -592,6 +790,12 @@ export const executarFerramenta = async (name, args, ctx) => {
       return alterarDado(args, ctx);
     case 'consultar_dados':
       return consultarDados(args, ctx);
+    case 'controlar_sistema':
+      return controlarSistema(args, ctx);
+    case 'memorizar_fato':
+      return memorizarFato(args, ctx);
+    case 'esquecer_fato':
+      return esquecerFato(args, ctx);
     default:
       return { status: 'erro', mensagem: `Ferramenta desconhecida: ${name}` };
   }

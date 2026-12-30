@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Target, Dumbbell, Command, User, LogOut, Wallet, LayoutDashboard,
-  Bell, BellRing, BellOff, Search, Download
+  Bell, BellRing, BellOff, Search, Download, Brain
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
@@ -10,6 +10,8 @@ import { useAgendaStore } from '../store/useAgendaStore';
 import { useInboxStore } from '../store/useInboxStore';
 import { useKanbanStore } from '../store/useKanbanStore';
 import { useFitnessStore } from '../store/useFitnessStore';
+import { useMemoryStore } from '../store/useMemoryStore';
+import { useUiStore } from '../store/useUiStore';
 import { getLocalTodayISO } from '../store/storeHelpers';
 import { buildFullBackupJSON, downloadFile } from '../utils/exportData';
 import { toast } from 'react-hot-toast';
@@ -18,6 +20,8 @@ import { registrarPushNoCelular } from '../services/pushService';
 export default function Navbar() {
   const location = useLocation();
   const { user, signOut } = useAuthStore();
+  const memoriesCount = useMemoryStore((s) => s.memories.length);
+  const openMemoryModal = useUiStore((s) => s.openMemoryModal);
 
   const [pushStatus, setPushStatus] = useState('default');
   const [profileOpen, setProfileOpen] = useState(false);
@@ -174,6 +178,21 @@ export default function Navbar() {
 
             <button
               type="button"
+              onClick={openMemoryModal}
+              title={`Memórias do Bastian (${memoriesCount})`}
+              aria-label={`Abrir memórias do Bastian (${memoriesCount})`}
+              className="relative flex items-center justify-center p-1.5 sm:p-2 rounded-lg text-cyan-400/80 hover:text-cyan-300 hover:bg-cyan-950/50 border border-transparent hover:border-cyan-800/50 transition-colors"
+            >
+              <Brain className="w-4 h-4 sm:w-5 sm:h-5" />
+              {memoriesCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-cyan-500 text-slate-950 text-[9px] font-bold flex items-center justify-center">
+                  {memoriesCount > 99 ? '99+' : memoriesCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={handleAtivarPush}
               title={pushStatus === 'granted' ? 'Notificações Ativas' : 'Ativar Notificações do Bastian'}
               aria-label={pushStatus === 'granted' ? 'Notificações Ativas' : 'Ativar Notificações do Bastian'}
@@ -218,6 +237,22 @@ export default function Navbar() {
                       {pushStatus === 'granted' ? 'Ativas' : pushStatus === 'denied' ? 'Bloqueadas' : 'Inativas'}
                     </span>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      openMemoryModal();
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-2 py-1.5 text-xs font-medium text-cyan-300 hover:bg-cyan-500/10 rounded-lg transition-colors"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Brain className="w-3.5 h-3.5" />
+                      Memórias do Bastian
+                    </span>
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                      {memoriesCount}
+                    </span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => {

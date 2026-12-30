@@ -5,6 +5,7 @@ import { useAgendaStore } from '../store/useAgendaStore';
 import { useInboxStore } from '../store/useInboxStore';
 import { useKanbanStore } from '../store/useKanbanStore';
 import { useFitnessStore } from '../store/useFitnessStore';
+import { useMemoryStore } from '../store/useMemoryStore';
 
 const DEBOUNCE_MS = 400;
 
@@ -13,7 +14,8 @@ const TABLE_REFRESHERS = {
   agenda_items: () => useAgendaStore.getState().fetchAgendaItems?.(),
   inbox_tasks: () => useInboxStore.getState().fetchInboxTasks?.(),
   kanban_tasks: () => useKanbanStore.getState().fetchKanbanTasks?.(),
-  health_logs: () => useFitnessStore.getState().fetchHealthLogs?.()
+  health_logs: () => useFitnessStore.getState().fetchHealthLogs?.(),
+  user_memories: () => useMemoryStore.getState().fetchMemories?.()
 };
 
 /**

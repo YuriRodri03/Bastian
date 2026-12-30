@@ -15,7 +15,10 @@ import {
   Sparkles,
   Loader2,
   X,
-  CornerDownLeft
+  CornerDownLeft,
+  Brain,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 
 import { parseTextCommand } from '../services/bastian/textCommands';
@@ -27,6 +30,7 @@ import { useInboxStore } from '../store/useInboxStore';
 import { useKanbanStore } from '../store/useKanbanStore';
 import { useFitnessStore } from '../store/useFitnessStore';
 import { usePomodoroStore } from '../store/usePomodoroStore';
+import { useUiStore } from '../store/useUiStore';
 import { getLocalTodayISO } from '../store/storeHelpers';
 import {
   transactionsToCSV,
@@ -37,12 +41,12 @@ import {
 
 const EXEMPLOS = [
   'despesa 45,90 almoço',
-  'receita 500 freelance',
   'tarefa revisar artigo',
   'agenda 15:00 reunião orientador',
-  'peso 78,5',
-  'buscar cotação do dólar',
-  'resumo'
+  'foco 50',
+  'memorizar meta de reserva R$ 15 mil',
+  'privacidade',
+  'buscar cotação do dólar'
 ];
 
 export default function CommandPalette() {
@@ -55,6 +59,7 @@ export default function CommandPalette() {
   const inputRef = useRef(null);
 
   const isPomodoroRunning = usePomodoroStore((s) => s.isRunning);
+  const privacyMode = useUiStore((s) => s.privacyMode);
 
   // Atalho global Ctrl+K / Cmd+K e evento customizado da Navbar
   useEffect(() => {
@@ -149,6 +154,30 @@ export default function CommandPalette() {
         }
       },
       {
+        id: 'action-memories',
+        group: 'Ações Rápidas',
+        label: 'Abrir Memórias do Bastian',
+        keywords: 'memorias memoria lembrar preferencias metas jarvis cerebro',
+        icon: Brain,
+        run: () => {
+          useUiStore.getState().openMemoryModal();
+          setIsOpen(false);
+        }
+      },
+      {
+        id: 'action-privacy',
+        group: 'Ações Rápidas',
+        label: privacyMode ? 'Desativar Modo Privacidade (Mostrar Valores)' : 'Ativar Modo Privacidade (Ocultar Valores)',
+        keywords: 'privacidade ocultar esconder mostrar valores financas sigilo',
+        icon: privacyMode ? Eye : EyeOff,
+        run: () => {
+          useUiStore.getState().togglePrivacyMode();
+          const ativo = useUiStore.getState().privacyMode;
+          toast.success(ativo ? 'Modo privacidade ativado.' : 'Valores visíveis novamente.');
+          setIsOpen(false);
+        }
+      },
+      {
         id: 'export-finance-csv',
         group: 'Exportação & Backup',
         label: 'Exportar Finanças (CSV)',
@@ -199,7 +228,7 @@ export default function CommandPalette() {
     const q = norm(query);
     if (!q) return list;
     return list.filter((item) => norm(item.label).includes(q) || norm(item.keywords).includes(q));
-  }, [navigate, query, isPomodoroRunning]);
+  }, [navigate, query, isPomodoroRunning, privacyMode]);
 
   const executarComandoTexto = async (cmd) => {
     if (!cmd || isRunning) return;

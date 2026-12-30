@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useStageStore } from '../store/useStageStore';
 import { useAgendaStore } from '../store/useAgendaStore';
 import { useInboxStore } from '../store/useInboxStore';
+import { useUiStore } from '../store/useUiStore';
 import {
   X, Sun, Cloud, CloudRain, CloudSun, Droplets, Thermometer,
   TrendingUp, TrendingDown, Landmark, Coins, Newspaper, ExternalLink,
@@ -273,7 +274,8 @@ const NoticiasView = ({ data }) => {
 /* ------------------------------------------------------------------ */
 
 const FinancasResumoView = ({ data, onNavigate }) => {
-  const [hide, setHide] = useState(false);
+  const hide = useUiStore((s) => s.privacyMode);
+  const toggleHide = useUiStore((s) => s.togglePrivacyMode);
 
   const saldo = Number(data?.saldo_atual_em_conta ?? 0);
   const investido = Number(data?.total_investido_na_carteira ?? 0);
@@ -297,7 +299,7 @@ const FinancasResumoView = ({ data, onNavigate }) => {
       <div className="flex justify-end">
         <button
           type="button"
-          onClick={() => setHide((v) => !v)}
+          onClick={toggleHide}
           className="text-[11px] font-semibold text-slate-400 hover:text-white flex items-center gap-1.5 bg-white/5 border border-white/10 px-2.5 py-1 rounded-lg transition-colors"
         >
           {hide ? <EyeOff size={12} className="text-amber-400" /> : <Eye size={12} />}
