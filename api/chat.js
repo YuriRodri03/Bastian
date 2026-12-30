@@ -87,6 +87,22 @@ export default async function handler(req, res) {
       return res.status(400).json({ status: 'erro', mensagem: 'Nenhuma mensagem enviada.' });
     }
 
+    // Valida tamanho total de imagens inlineData (máx. ~4MB base64 para proteger o limite serverless)
+    let totalInlineChars = 0;
+    for (const turn of contents) {
+      for (const part of turn?.parts || []) {
+        if (part?.inlineData?.data) {
+          totalInlineChars += String(part.inlineData.data).length;
+        }
+      }
+    }
+    if (totalInlineChars > 4_000_000) {
+      return res.status(413).json({
+        status: 'erro',
+        mensagem: 'Imagem muito grande. Envie uma imagem menor ou aguarde a compressão.'
+      });
+    }
+
     const model = process.env.GEMINI_CHAT_MODEL || DEFAULT_MODEL;
     const payload = {
       contents,

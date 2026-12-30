@@ -1,6 +1,6 @@
 // src/components/BarraComandoIA.jsx
 import React, { useState, useEffect, useRef } from 'react';
-import { Activity, MessageSquare, Mic, Users, RefreshCw } from 'lucide-react';
+import { Activity, MessageSquare, Mic, Users, RefreshCw, Camera, Monitor, X } from 'lucide-react';
 
 import { useChatStore } from '../store/useChatStore';
 import { limparMarkdown, limparConfirmacoesPendentes } from '../services/bastian/helpers';
@@ -10,8 +10,10 @@ import {
   hidratarStoresSeNecessario,
   executarFerramenta
 } from '../services/bastian/executiveTools';
+import { captureVideoFrameBase64 } from '../utils/imageUtils';
 
 const PROCESSING_TIMEOUT_MS = 25000; // se a IA não responder, volta a ouvir
+const VISION_FRAME_INTERVAL_MS = 2000;
 
 export default function BarraComandoIA() {
   const [aiState, setAiState] = useState('idle');
@@ -19,12 +21,16 @@ export default function BarraComandoIA() {
 
   const [isIntercomActive, setIsIntercomActive] = useState(false);
   const [ultimaMensagem, setUltimaMensagem] = useState(null);
+  const [visionMode, setVisionMode] = useState(null); // null | 'camera' | 'screen'
 
   // Locutor identificado pela biometria vocal: { locutor: 'Yuri' | 'Visitante', confianca, pitchHz }
   const [speakerInfo, setSpeakerInfo] = useState(null);
 
   const liveConnectionRef = useRef(null);
   const audioManagerRef = useRef(null);
+  const visionStreamRef = useRef(null);
+  const visionVideoRef = useRef(null);
+  const visionIntervalRef = useRef(null);
   const speakingTimeoutRef = useRef(null);
   const mensagemTimeoutRef = useRef(null);
   const processingTimeoutRef = useRef(null);
@@ -220,9 +226,91 @@ export default function BarraComandoIA() {
     }
   };
 
+  const pararVisao = () => {
+    clearInterval(visionIntervalRef.current);
+    visionIntervalRef.current = null;
+    if (visionStreamRef.current) {
+      visionStreamRef.current.getTracks().forEach((t) => t.stop());
+      visionStreamRef.current = null;
+    }
+    if (visionVideoRef.current) {
+      visionVideoRef.current.srcObject = null;
+    }
+    setVisionMode(null);
+  };
+
+  const toggleVisao = async (modo) => {
+    if (visionMode === modo) {
+      pararVisao();
+      exibirMensagem(modo === 'camera' ? '📷 Câmera desativada.' : '🖥️ Compartilhamento de tela encerrado.');
+      return;
+    }
+
+    pararVisao();
+
+    if (!navigator.mediaDevices) {
+      exibirMensagem('⚠️ Captura de vídeo não suportada neste navegador.');
+      return;
+    }
+
+    try {
+      const stream =
+        modo === 'camera'
+          ? await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } },
+              audio: false
+            })
+          : await navigator.mediaDevices.getDisplayMedia({
+              video: { frameRate: { ideal: 2, max: 5 } },
+              audio: false
+            });
+
+      visionStreamRef.current = stream;
+      const [track] = stream.getVideoTracks();
+      if (track) {
+        track.onended = () => pararVisao();
+      }
+
+      setVisionMode(modo);
+      exibirMensagem(
+        modo === 'camera'
+          ? '📷 Visão ativa: Bastian está enxergando pela câmera.'
+          : '🖥️ Visão ativa: Bastian está vendo sua tela.'
+      );
+    } catch (err) {
+      console.warn('[Bastian Visão] Captura cancelada ou negada:', err);
+      pararVisao();
+    }
+  };
+
+  useEffect(() => {
+    if (!visionMode || !visionStreamRef.current) return undefined;
+    const videoEl = visionVideoRef.current;
+    if (!videoEl) return undefined;
+
+    videoEl.srcObject = visionStreamRef.current;
+    videoEl.play?.().catch(() => {});
+
+    const enviarFrameAtual = () => {
+      const frame = captureVideoFrameBase64(visionVideoRef.current);
+      if (frame) liveConnectionRef.current?.enviarFrameVideo(frame);
+    };
+
+    const onLoaded = () => enviarFrameAtual();
+    videoEl.addEventListener('loadeddata', onLoaded);
+    visionIntervalRef.current = setInterval(enviarFrameAtual, VISION_FRAME_INTERVAL_MS);
+
+    return () => {
+      videoEl.removeEventListener('loadeddata', onLoaded);
+      clearInterval(visionIntervalRef.current);
+      visionIntervalRef.current = null;
+    };
+  }, [visionMode]);
+
   const desligarSistema = () => {
     sessaoRef.current += 1;
 
+    pararVisao();
     if (audioManagerRef.current) { audioManagerRef.current.parar(); audioManagerRef.current = null; }
     if (liveConnectionRef.current) { liveConnectionRef.current.desconectar(); liveConnectionRef.current = null; }
 
@@ -267,8 +355,36 @@ export default function BarraComandoIA() {
     }
   };
 
+  const supportsScreenShare =
+    typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
+
   return (
     <div className="fixed bottom-6 right-4 sm:right-8 z-50 flex flex-col items-end gap-2.5 pointer-events-none">
+
+      {/* MINI PREVIEW DE VISÃO AO VIVO (CÂMERA / TELA) */}
+      {isIntercomActive && visionMode && (
+        <div className="pointer-events-auto relative w-40 h-24 rounded-2xl overflow-hidden border border-cyan-400/50 bg-black shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+          <video
+            ref={visionVideoRef}
+            autoPlay
+            playsInline
+            muted
+            className="w-full h-full object-cover"
+          />
+          <div className="absolute top-1.5 left-1.5 flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/70 text-[9px] font-bold uppercase tracking-wider text-cyan-300">
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
+            {visionMode === 'camera' ? 'Câmera' : 'Tela'}
+          </div>
+          <button
+            type="button"
+            onClick={pararVisao}
+            aria-label="Desativar visão ao vivo"
+            className="absolute top-1 right-1 p-1 rounded-full bg-black/70 text-slate-200 hover:text-rose-400"
+          >
+            <X size={11} />
+          </button>
+        </div>
+      )}
 
       {/* BALÃO DE FALA E FEEDBACK DA IA */}
       {ultimaMensagem && (
@@ -286,7 +402,7 @@ export default function BarraComandoIA() {
         </div>
       )}
 
-      {/* BIOMETRIA VOCAL + RECALIBRAÇÃO */}
+      {/* BIOMETRIA VOCAL + VISÃO AO VIVO + RECALIBRAÇÃO */}
       {isIntercomActive && (
         <div className="pointer-events-auto flex items-center gap-1.5 bg-slate-900/90 backdrop-blur-md border border-white/10 px-2.5 py-1 rounded-full shadow-lg animate-in fade-in duration-200">
           {speakerInfo ? (
@@ -298,6 +414,34 @@ export default function BarraComandoIA() {
             <span className="flex items-center gap-1 text-[10px] font-medium text-slate-400">
               <Mic size={11} className="text-cyan-400 animate-pulse" /> Escuta Biométrica
             </span>
+          )}
+
+          <div className="w-px h-3 bg-white/10 mx-0.5" />
+
+          <button
+            type="button"
+            onClick={() => toggleVisao('camera')}
+            title={visionMode === 'camera' ? 'Desligar câmera' : 'Mostrar câmera ao Bastian'}
+            aria-label={visionMode === 'camera' ? 'Desligar câmera' : 'Mostrar câmera ao Bastian'}
+            className={`p-1 rounded-full transition-colors ${
+              visionMode === 'camera' ? 'bg-cyan-500/25 text-cyan-300' : 'text-slate-400 hover:text-cyan-300'
+            }`}
+          >
+            <Camera size={11} />
+          </button>
+
+          {supportsScreenShare && (
+            <button
+              type="button"
+              onClick={() => toggleVisao('screen')}
+              title={visionMode === 'screen' ? 'Parar compartilhamento de tela' : 'Compartilhar tela com o Bastian'}
+              aria-label={visionMode === 'screen' ? 'Parar compartilhamento de tela' : 'Compartilhar tela com o Bastian'}
+              className={`p-1 rounded-full transition-colors ${
+                visionMode === 'screen' ? 'bg-cyan-500/25 text-cyan-300' : 'text-slate-400 hover:text-cyan-300'
+              }`}
+            >
+              <Monitor size={11} />
+            </button>
           )}
 
           <div className="w-px h-3 bg-white/10 mx-0.5" />

@@ -24,6 +24,7 @@ export const useUiStore = create((set) => ({
   memoryModalOpen: false,
   chatDrawerOpen: false,
   chatInitialPrompt: '',
+  chatInitialImage: null,
 
   setPrivacyMode: (val) => {
     const next = Boolean(val);
@@ -41,10 +42,20 @@ export const useUiStore = create((set) => ({
   openMemoryModal: () => set({ memoryModalOpen: true }),
   closeMemoryModal: () => set({ memoryModalOpen: false }),
 
-  openChatDrawer: (initialPrompt = '') =>
-    set({ chatDrawerOpen: true, chatInitialPrompt: String(initialPrompt || '') }),
+  openChatDrawer: (initialPrompt = '', initialImage = null) =>
+    set({
+      chatDrawerOpen: true,
+      chatInitialPrompt: String(initialPrompt || ''),
+      chatInitialImage: initialImage || null
+    }),
   closeChatDrawer: () => set({ chatDrawerOpen: false }),
-  clearChatInitialPrompt: () => set({ chatInitialPrompt: '' }),
+  clearChatInitialPrompt: () => set({ chatInitialPrompt: '', chatInitialImage: null }),
 
-  reset: () => set({ memoryModalOpen: false, chatDrawerOpen: false, chatInitialPrompt: '' })
+  reset: () =>
+    set({
+      memoryModalOpen: false,
+      chatDrawerOpen: false,
+      chatInitialPrompt: '',
+      chatInitialImage: null
+    })
 }));
