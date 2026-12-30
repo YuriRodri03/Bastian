@@ -30,6 +30,7 @@ import {
   grupoDe
 } from './helpers';
 import { abrirStageWeb, buscarFontesVisuais, buscarNaWeb } from './webSources';
+import { gerarInsightsCruzados, montarBriefingDoDia } from './briefingEngine';
 
 const RESERVA_MINIMA = 300; // colchão mantido na sugestão de reserva
 const vazio = (v) => !v || v.length === 0;
@@ -178,6 +179,14 @@ export const gerarRelatorioExecutivo = () => {
       categoria: m.category,
       fato: m.content
     })),
+    insights_proativos: gerarInsightsCruzados({
+      transactions,
+      agendaItems,
+      inboxTasks,
+      healthLogs: logs,
+      fichasTreino,
+      todayISO: dataHoje
+    }).slice(0, 4),
     sistema: {
       modo_privacidade_valores: useUiStore.getState().privacyMode,
       pomodoro: {
@@ -790,6 +799,18 @@ export const executarFerramenta = async (name, args, ctx) => {
       return alterarDado(args, ctx);
     case 'consultar_dados':
       return consultarDados(args, ctx);
+    case 'gerar_briefing_dia': {
+      ctx.exibirMensagem('📡 Montando Briefing Executivo do Dia...');
+      const briefing = await montarBriefingDoDia({
+        incluirWeb: args?.incluir_web !== false,
+        cidade: args?.cidade || ''
+      });
+      useStageStore.getState().openStage('briefing', briefing, 'Briefing Executivo');
+      ctx.exibirMensagem(
+        `📡 Briefing pronto (${briefing.agenda_hoje.length} compromissos · ${briefing.insights_cruzados.length} insights)`
+      );
+      return { status: 'sucesso', ...briefing };
+    }
     case 'controlar_sistema':
       return controlarSistema(args, ctx);
     case 'memorizar_fato':
