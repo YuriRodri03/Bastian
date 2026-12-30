@@ -1,7 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Target, Dumbbell, Command, User, LogOut, Wallet, LayoutDashboard, Bell, BellRing, BellOff } from 'lucide-react';
+import {
+  Target, Dumbbell, Command, User, LogOut, Wallet, LayoutDashboard,
+  Bell, BellRing, BellOff, Search, Download
+} from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
+import { useFinanceStore } from '../store/useFinanceStore';
+import { useAgendaStore } from '../store/useAgendaStore';
+import { useInboxStore } from '../store/useInboxStore';
+import { useKanbanStore } from '../store/useKanbanStore';
+import { useFitnessStore } from '../store/useFitnessStore';
+import { getLocalTodayISO } from '../store/storeHelpers';
+import { buildFullBackupJSON, downloadFile } from '../utils/exportData';
 import { toast } from 'react-hot-toast';
 import { registrarPushNoCelular } from '../services/pushService';
 
@@ -149,7 +159,18 @@ export default function Navbar() {
           </div>
 
           {/* 3. MENU DO USUÁRIO */}
-          <div className="flex items-center gap-1 sm:gap-3">
+          <div className="flex items-center gap-1 sm:gap-2.5">
+
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('bastian:open-command-palette'))}
+              title="Comando rápido por texto (Ctrl+K)"
+              aria-label="Abrir comando rápido (Ctrl+K)"
+              className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/70 text-slate-400 hover:text-cyan-300 transition-colors"
+            >
+              <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <span className="hidden lg:inline text-[11px] font-mono text-slate-500">Ctrl K</span>
+            </button>
 
             <button
               type="button"
@@ -197,6 +218,26 @@ export default function Navbar() {
                       {pushStatus === 'granted' ? 'Ativas' : pushStatus === 'denied' ? 'Bloqueadas' : 'Inativas'}
                     </span>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const json = buildFullBackupJSON({
+                        transactions: useFinanceStore.getState().transactions,
+                        agendaItems: useAgendaStore.getState().agendaItems,
+                        inboxTasks: useInboxStore.getState().inboxTasks,
+                        kanbanTasks: useKanbanStore.getState().tasks,
+                        healthLogs: useFitnessStore.getState().healthLogs,
+                        fichasTreino: useFitnessStore.getState().fichasTreino
+                      });
+                      downloadFile(json, `bastian-backup-${getLocalTodayISO()}.json`, 'application/json;charset=utf-8');
+                      toast.success('Backup completo baixado em JSON!');
+                      setProfileOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2 px-2 py-1.5 text-xs font-medium text-cyan-300 hover:bg-cyan-500/10 rounded-lg transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Baixar backup (JSON)
+                  </button>
                   <button
                     type="button"
                     onClick={() => {

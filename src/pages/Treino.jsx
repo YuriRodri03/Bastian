@@ -6,8 +6,9 @@ import {
   ChevronDown, ChevronUp, Edit3, Check, X, UserCircle, AlertCircle,
   Timer, RotateCcw, Search, TrendingUp, CheckCircle2,
   Brain, Moon, Smile, Wind, Sparkles, BatteryCharging, RefreshCw,
-  Quote, Flame
+  Quote, Flame, Download
 } from 'lucide-react';
+import { healthLogsToCSV, downloadFile } from '../utils/exportData';
 import {
   AreaChart, Area, ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid,
   Tooltip as RechartsTooltip, ResponsiveContainer, Legend
@@ -953,22 +954,38 @@ export default function Treino() {
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full lg:w-auto">
-          <div className="flex items-center bg-black/40 border border-white/10 p-1.5 rounded-2xl backdrop-blur-xl shadow-inner shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-1 sm:flex-none items-center bg-black/40 border border-white/10 p-1.5 rounded-2xl backdrop-blur-xl shadow-inner">
+              <button
+                type="button"
+                onClick={() => setActiveTab('fisico')}
+                aria-pressed={activeTab === 'fisico'}
+                className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${activeTab === 'fisico' ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 shadow-sm' : 'text-slate-400 hover:text-slate-200'}`}
+              >
+                <Dumbbell size={16} /> <span>Físico & Treinos</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('mental')}
+                aria-pressed={activeTab === 'mental'}
+                className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${activeTab === 'mental' ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30 shadow-sm' : 'text-slate-400 hover:text-slate-200'}`}
+              >
+                <Brain size={16} /> <span>Mente & Sono</span>
+              </button>
+            </div>
+
             <button
               type="button"
-              onClick={() => setActiveTab('fisico')}
-              aria-pressed={activeTab === 'fisico'}
-              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${activeTab === 'fisico' ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 shadow-sm' : 'text-slate-400 hover:text-slate-200'}`}
+              onClick={() => {
+                const hoje = new Date().toISOString().slice(0, 10);
+                downloadFile(healthLogsToCSV(healthLogs), `bastian-saude-${hoje}.csv`, 'text/csv;charset=utf-8');
+                showToast(`CSV exportado (${healthLogs.length} registros)!`, 'success');
+              }}
+              title="Exportar histórico de treinos e saúde (CSV)"
+              aria-label="Exportar histórico de treinos e saúde para CSV"
+              className="p-2.5 rounded-2xl bg-black/40 border border-white/10 text-slate-400 hover:text-cyan-300 hover:bg-white/10 transition-all shrink-0"
             >
-              <Dumbbell size={16} /> <span>Físico & Treinos</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('mental')}
-              aria-pressed={activeTab === 'mental'}
-              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${activeTab === 'mental' ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30 shadow-sm' : 'text-slate-400 hover:text-slate-200'}`}
-            >
-              <Brain size={16} /> <span>Mente & Sono</span>
+              <Download size={18} />
             </button>
           </div>
 

@@ -25,8 +25,9 @@ import {
   PieChart as PieChartIcon, TrendingUp, TrendingDown, Calendar,
   Clock, CheckCircle2, Filter, CreditCard, RefreshCw, Coins,
   Eye, EyeOff, Sparkles, PiggyBank, Landmark as Bank, Search, Repeat,
-  AlertTriangle
+  AlertTriangle, Download
 } from 'lucide-react';
+import { transactionsToCSV, downloadFile } from '../utils/exportData';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 
 /* ------------------------------------------------------------------ */
@@ -842,6 +843,23 @@ export default function Financeiro() {
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 flex-wrap sm:flex-nowrap w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={() => {
+              const suffix = `${filterYear === 'all' ? 'historico' : filterYear}${filterMonth === 'all' ? '' : `-${filterMonth}`}`;
+              downloadFile(
+                transactionsToCSV(sortedTransactions),
+                `bastian-financas-${suffix}.csv`,
+                'text/csv;charset=utf-8'
+              );
+            }}
+            title={`Exportar ${sortedTransactions.length} lançamento(s) para CSV`}
+            aria-label="Exportar lançamentos para CSV"
+            className="p-2 sm:p-2.5 rounded-xl sm:rounded-2xl bg-white/5 border border-white/10 text-slate-400 hover:text-emerald-300 hover:bg-white/10 transition-all shadow-lg shrink-0"
+          >
+            <Download size={18} />
+          </button>
+
           <button
             type="button"
             onClick={() => setHideValues((v) => !v)}
