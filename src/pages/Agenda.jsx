@@ -23,6 +23,7 @@ import { TabButton, DeleteButton } from '../components/agenda/AgendaPrimitives';
 import AgendaKanbanBoard from '../components/agenda/AgendaKanbanBoard';
 import AgendaDayModal from '../components/agenda/AgendaDayModal';
 import AgendaEventModal from '../components/agenda/AgendaEventModal';
+import GoogleCalendarBar from '../components/agenda/GoogleCalendarBar';
 import {
   Calendar as CalendarIcon, CheckSquare, Target, Plus,
   ChevronLeft, ChevronRight, X, Eye,
@@ -516,7 +517,9 @@ export default function Agenda() {
 
         {/* ================= ABA 1: CALENDÁRIO (SIDEBAR + GRADE) ================= */}
         {activeTab === 'calendar' && (
-          <div className="flex gap-5 items-start w-full">
+          <>
+            <GoogleCalendarBar agendaItems={agendaItems} addAgendaItem={addAgendaItem} />
+            <div className="flex gap-5 items-start w-full">
             <AgendaSidebar
               currentDate={currentDate}
               onSelectDate={(d) => setCurrentDate(d)}
@@ -735,6 +738,7 @@ export default function Agenda() {
               </div>
             </div>
           </div>
+          </>
         )}
 
         {/* ================= ABA 2: INBOX DIÁRIO ================= */}

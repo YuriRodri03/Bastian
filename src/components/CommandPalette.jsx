@@ -40,6 +40,7 @@ import {
   buildFullBackupJSON,
   downloadFile
 } from '../utils/exportData';
+import { agendaItemsToICS } from '../services/googleCalendarService';
 
 const EXEMPLOS = [
   'briefing',
@@ -229,6 +230,19 @@ export default function CommandPalette() {
           const { healthLogs } = useFitnessStore.getState();
           downloadFile(healthLogsToCSV(healthLogs), `bastian-saude-${today}.csv`, 'text/csv;charset=utf-8');
           toast.success(`CSV de saúde exportado (${healthLogs.length} registros).`);
+          setIsOpen(false);
+        }
+      },
+      {
+        id: 'export-agenda-ics',
+        group: 'Exportação & Backup',
+        label: 'Exportar Agenda para Google Calendar (.ics)',
+        keywords: 'exportar ics google calendar calendario agenda compromissos sincronizar',
+        icon: Download,
+        run: () => {
+          const { agendaItems } = useAgendaStore.getState();
+          downloadFile(agendaItemsToICS(agendaItems), `bastian-agenda-${today}.ics`, 'text/calendar;charset=utf-8');
+          toast.success(`Agenda .ics exportada (${agendaItems.length} compromissos).`);
           setIsOpen(false);
         }
       },
