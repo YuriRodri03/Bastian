@@ -24,12 +24,14 @@ import {
   FILTROS_HISTORICO,
   norm,
   uid,
+  logTime,
   porDataDesc,
   diaISO,
   hojeISO,
   formatDayGroupLabel,
   combinaComMedida,
   lerChecksSalvos,
+  parseMoodLog,
   prepararAudio,
   playRestBeep
 } from '../components/fitness/treinoHelpers';

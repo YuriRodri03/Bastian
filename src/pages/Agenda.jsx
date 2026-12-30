@@ -32,7 +32,7 @@ import {
 import {
   format, addMonths, subMonths, addWeeks, subWeeks, addDays, subDays,
   startOfMonth, endOfMonth, startOfWeek, endOfWeek, isSameMonth,
-  isSameDay
+  isSameDay, parseISO
 } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 
