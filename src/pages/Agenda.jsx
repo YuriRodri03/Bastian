@@ -4,141 +4,37 @@ import { useAgendaStore } from '../store/useAgendaStore';
 import { useFinanceStore } from '../store/useFinanceStore';
 import { useKanbanStore } from '../store/useKanbanStore';
 import { useInboxStore } from '../store/useInboxStore';
-import { normalizeDateISO, parseFaturaDescription } from '../utils/financeUtils';
+import { normalizeDateISO } from '../utils/financeUtils';
 import AgendaTimeGrid from '../components/AgendaTimeGrid';
 import AgendaSidebar from '../components/AgendaSidebar';
 import {
+  EVENT_CATEGORIES,
+  ERRO_PADRAO,
+  getCategoryStyle,
+  sortEventsByTime,
+  norm,
+  porData,
+  tituloTransacao,
+  somarUmaHora,
+  resumirTransacoes,
+  gerarDatasRecorrentes
+} from '../components/agenda/agendaHelpers';
+import { TabButton, DeleteButton } from '../components/agenda/AgendaPrimitives';
+import AgendaKanbanBoard from '../components/agenda/AgendaKanbanBoard';
+import AgendaDayModal from '../components/agenda/AgendaDayModal';
+import AgendaEventModal from '../components/agenda/AgendaEventModal';
+import {
   Calendar as CalendarIcon, CheckSquare, Target, Plus,
-  ChevronLeft, ChevronRight, X, Trash2, Tag, Clock, Eye,
-  Edit2, ListTodo, Layers, RefreshCw, Search, ArrowRight, ArrowLeft,
-  CheckCircle2, Check, AlertCircle, Wallet
+  ChevronLeft, ChevronRight, X, Eye,
+  Edit2, ListTodo, Layers, Search,
+  Check, AlertCircle, Wallet
 } from 'lucide-react';
 import {
   format, addMonths, subMonths, addWeeks, subWeeks, addDays, subDays,
   startOfMonth, endOfMonth, startOfWeek, endOfWeek, isSameMonth,
-  isSameDay, parseISO, isAfter, isValid
+  isSameDay
 } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-
-/* ------------------------------------------------------------------ */
-/* Constantes e helpers                                                */
-/* ------------------------------------------------------------------ */
-
-const EVENT_CATEGORIES = {
-  evento: { label: 'Evento / Compromisso', badge: 'bg-cyan-500/15 border-cyan-500 text-cyan-200', card: 'bg-cyan-500/10 border-cyan-500/20 hover:bg-cyan-500/15', dot: 'bg-cyan-400' },
-  aula: { label: 'Aula / Estudo', badge: 'bg-purple-500/15 border-purple-500 text-purple-200', card: 'bg-purple-500/10 border-purple-500/20 hover:bg-purple-500/15', dot: 'bg-purple-400' },
-  reuniao: { label: 'Trabalho / Reunião', badge: 'bg-indigo-500/15 border-indigo-500 text-indigo-200', card: 'bg-indigo-500/10 border-indigo-500/20 hover:bg-indigo-500/15', dot: 'bg-indigo-400' },
-  tarefa: { label: 'Tarefa / Prazo', badge: 'bg-amber-500/15 border-amber-500 text-amber-200', card: 'bg-amber-500/10 border-amber-500/20 hover:bg-amber-500/15', dot: 'bg-amber-400' },
-  saude: { label: 'Saúde / Treino', badge: 'bg-rose-500/15 border-rose-500 text-rose-200', card: 'bg-rose-500/10 border-rose-500/20 hover:bg-rose-500/15', dot: 'bg-rose-400' },
-  financeiro: { label: 'Financeiro / Pagamento', badge: 'bg-emerald-500/15 border-emerald-500 text-emerald-200', card: 'bg-emerald-500/10 border-emerald-500/20 hover:bg-emerald-500/15', dot: 'bg-emerald-400' },
-  lazer: { label: 'Lazer / Social', badge: 'bg-fuchsia-500/15 border-fuchsia-500 text-fuchsia-200', card: 'bg-fuchsia-500/10 border-fuchsia-500/20 hover:bg-fuchsia-500/15', dot: 'bg-fuchsia-400' },
-  lembrete: { label: 'Lembrete', badge: 'bg-slate-500/20 border-slate-400 text-slate-200', card: 'bg-slate-500/10 border-slate-500/20 hover:bg-slate-500/15', dot: 'bg-slate-400' }
-};
-
-const KANBAN_COLUMNS = [
-  { id: 'backlog', label: 'Backlog', color: 'bg-slate-400', border: 'border-slate-400/30', next: 'in-progress', prev: null },
-  { id: 'in-progress', label: 'Em Andamento', color: 'bg-cyan-400', border: 'border-cyan-400/30', next: 'done', prev: 'backlog' },
-  { id: 'done', label: 'Concluído', color: 'bg-emerald-400', border: 'border-emerald-400/30', next: null, prev: 'in-progress' }
-];
-
-const MAX_RECORRENCIAS = 366;
-const ERRO_PADRAO = 'Não foi possível concluir a ação. Tente novamente.';
-
-const getCategoryStyle = (cat) => EVENT_CATEGORIES[cat] || EVENT_CATEGORIES.evento;
-
-const sortEventsByTime = (events = []) =>
-  [...events].sort((a, b) => {
-    if (!a.time && !b.time) return 0;
-    if (!a.time) return 1;
-    if (!b.time) return -1;
-    return a.time.localeCompare(b.time);
-  });
-
-const norm = (s) =>
-  String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
-
-const porData = (lista, getDate) => {
-  const mapa = new Map();
-  (lista || []).forEach((item) => {
-    const data = getDate(item);
-    if (!data) return;
-    if (!mapa.has(data)) mapa.set(data, []);
-    mapa.get(data).push(item);
-  });
-  return mapa;
-};
-
-const tituloTransacao = (t) => parseFaturaDescription(t.description, t.category).mainTitle;
-
-const somarUmaHora = (timeStr) => {
-  if (!timeStr) return '';
-  const [h, m] = String(timeStr).split(':').map(Number);
-  if (Number.isNaN(h)) return '';
-  const total = Math.min(23 * 60 + 59, h * 60 + (Number.isNaN(m) ? 0 : m) + 60);
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
-};
-
-const resumirTransacoes = (lista = []) => {
-  const receitas = lista
-    .filter((t) => t.type !== 'despesa')
-    .reduce((acc, t) => acc + (Number(t.amount) || 0), 0);
-  const despesas = lista
-    .filter((t) => t.type === 'despesa')
-    .reduce((acc, t) => acc + (Number(t.amount) || 0), 0);
-  const temPendente = lista.some((t) => (t.status || 'pago') === 'pendente');
-  return { receitas, despesas, saldo: receitas - despesas, temPendente };
-};
-
-const gerarDatasRecorrentes = (inicioISO, fimISO, tipo) => {
-  const inicio = parseISO(inicioISO);
-  const fim = parseISO(fimISO);
-  if (!isValid(inicio) || !isValid(fim)) return { datas: [], truncado: false };
-
-  const datas = [];
-  for (let i = 0; i <= MAX_RECORRENCIAS; i++) {
-    const d = tipo === 'daily' ? addDays(inicio, i) : tipo === 'weekly' ? addWeeks(inicio, i) : addMonths(inicio, i);
-    if (isAfter(d, fim)) return { datas, truncado: false };
-    if (i === MAX_RECORRENCIAS) return { datas, truncado: true };
-    datas.push(format(d, 'yyyy-MM-dd'));
-  }
-  return { datas, truncado: false };
-};
-
-/* ------------------------------------------------------------------ */
-/* Componentes pequenos                                                */
-/* ------------------------------------------------------------------ */
-
-const TabButton = ({ active, onClick, icon, label }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    aria-pressed={active}
-    className={`snap-center flex items-center justify-center gap-2 px-4 py-2 sm:py-1.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap flex-1 sm:flex-none ${active ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 shadow-sm' : 'text-slate-400 hover:text-slate-200'}`}
-  >
-    {icon} <span>{label}</span>
-  </button>
-);
-
-const DeleteButton = ({
-  confirming, onClick, title, confirmLabel = 'Confirmar?', iconSize = 16, className = '',
-  confirmClassName = 'bg-rose-500 text-white px-3 animate-pulse',
-  idleClassName = 'text-slate-400 hover:text-rose-400 hover:bg-rose-500/10'
-}) => (
-  <button
-    type="button"
-    onClick={onClick}
-    title={title}
-    aria-label={title}
-    className={`transition-all flex items-center gap-1 font-bold ${className} ${confirming ? confirmClassName : idleClassName}`}
-  >
-    <Trash2 size={iconSize} />
-    {confirming && <span>{confirmLabel}</span>}
-  </button>
-);
-
-/* ------------------------------------------------------------------ */
-/* Página                                                              */
-/* ------------------------------------------------------------------ */
 
 export default function Agenda() {
   const {
@@ -1030,710 +926,93 @@ export default function Agenda() {
 
         {/* ================= ABA 3: KANBAN ================= */}
         {activeTab === 'projects' && (
-          <div className="h-[720px] flex gap-5 sm:gap-6 overflow-x-auto pb-4 custom-scrollbar snap-x snap-mandatory mt-2">
-            {KANBAN_COLUMNS.map((column) => {
-              const colTasks = (kanbanTasks || []).filter(
-                (t) => t.status === column.id && (!query || norm(t.title).includes(query))
-              );
-
-              return (
-                <div
-                  key={column.id}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    if (dragOverCol !== column.id) setDragOverCol(column.id);
-                  }}
-                  onDragLeave={(e) => {
-                    if (!e.currentTarget.contains(e.relatedTarget)) setDragOverCol(null);
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setDragOverCol(null);
-                    const taskId = e.dataTransfer.getData('taskId');
-                    if (taskId) runAction(() => moveTask(taskId, column.id), 'Não foi possível mover o cartão.');
-                  }}
-                  className={`min-w-[85vw] sm:min-w-[350px] flex-1 bg-gradient-to-b from-white/10 to-white/5 border border-white/10 rounded-3xl p-5 flex flex-col max-h-full backdrop-blur-xl snap-center transition-shadow ${dragOverCol === column.id ? 'ring-2 ring-cyan-400/50' : ''}`}
-                >
-                  <div className={`flex justify-between items-center mb-5 pb-4 border-b ${column.border}`}>
-                    <h3 className="text-base font-bold text-white flex items-center gap-2">
-                      <div className={`w-2.5 h-2.5 rounded-full ${column.color} shadow-[0_0_10px_currentColor]`}></div>
-                      {column.label}
-                    </h3>
-                    <span className="bg-black/40 border border-white/10 text-slate-300 text-xs px-2.5 py-1 rounded-lg font-bold">
-                      {colTasks.length}
-                    </span>
-                  </div>
-
-                  <div className="flex-1 space-y-3 overflow-y-auto custom-scrollbar pr-1">
-                    {colTasks.map((task) => {
-                      const confirmKey = `kb-${task.id}`;
-                      const isConfirming = confirmDeleteId === confirmKey;
-                      const isEditingCard = editingKanbanId === task.id;
-
-                      return (
-                        <div
-                          key={task.id}
-                          draggable={!isEditingCard}
-                          onDragStart={(e) => {
-                            if (isEditingCard) return;
-                            e.dataTransfer.setData('taskId', String(task.id));
-                            e.dataTransfer.effectAllowed = 'move';
-                          }}
-                          className={`bg-black/40 border p-4 rounded-2xl shadow-lg transition-all flex flex-col gap-3 ${
-                            isEditingCard
-                              ? 'border-cyan-500/50'
-                              : 'border-white/10 cursor-grab active:cursor-grabbing hover:border-white/20 hover:bg-white/5'
-                          }`}
-                        >
-                          {isEditingCard ? (
-                            <div className="flex flex-col gap-2.5">
-                              <input
-                                autoFocus
-                                type="text"
-                                aria-label="Título do cartão"
-                                value={editKanbanTitle}
-                                onChange={(e) => setEditKanbanTitle(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') handleSaveEditKanban(task.id);
-                                  if (e.key === 'Escape') setEditingKanbanId(null);
-                                }}
-                                className="w-full bg-black/60 border border-cyan-500/40 rounded-xl p-2.5 text-base sm:text-sm text-white focus:outline-none"
-                              />
-                              <div className="flex justify-end gap-2">
-                                <button type="button" onClick={() => setEditingKanbanId(null)} className="px-3 py-1 rounded-lg text-xs font-bold text-slate-400 hover:text-white bg-white/5">
-                                  Cancelar
-                                </button>
-                                <button type="button" onClick={() => handleSaveEditKanban(task.id)} className="px-3 py-1 rounded-lg text-xs font-bold bg-cyan-600 hover:bg-cyan-500 text-white flex items-center gap-1">
-                                  <Check size={13} /> Salvar
-                                </button>
-                              </div>
-                            </div>
-                          ) : (
-                            <>
-                              <div className="flex justify-between items-start gap-2">
-                                <h4
-                                  onDoubleClick={() => handleStartEditKanban(task)}
-                                  className="text-slate-200 text-sm font-bold leading-relaxed break-words flex-1"
-                                >
-                                  {task.title}
-                                </h4>
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleStartEditKanban(task)}
-                                    title="Editar cartão"
-                                    aria-label="Editar cartão"
-                                    className="p-1.5 rounded-lg text-slate-400 hover:text-cyan-400 hover:bg-cyan-500/10 transition-colors"
-                                  >
-                                    <Edit2 size={14} />
-                                  </button>
-                                  <DeleteButton
-                                    confirming={isConfirming}
-                                    onClick={() => triggerSafeDelete(confirmKey, () => deleteKanbanTask(task.id))}
-                                    title="Excluir cartão"
-                                    confirmLabel="Apagar?"
-                                    iconSize={14}
-                                    className="p-1.5 rounded-lg text-[10px]"
-                                    confirmClassName="bg-rose-500 text-white px-2 animate-pulse"
-                                  />
-                                </div>
-                              </div>
-
-                              <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-white/5">
-                                {column.prev && (
-                                  <button
-                                    type="button"
-                                    onClick={() => runAction(() => moveTask(task.id, column.prev), 'Não foi possível mover o cartão.')}
-                                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white text-[10px] font-bold transition-colors"
-                                  >
-                                    <ArrowLeft size={12} /> Voltar
-                                  </button>
-                                )}
-                                {column.next && (
-                                  <button
-                                    type="button"
-                                    onClick={() => runAction(() => moveTask(task.id, column.next), 'Não foi possível mover o cartão.')}
-                                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/20 text-[10px] font-bold transition-colors"
-                                  >
-                                    Avançar <ArrowRight size={12} />
-                                  </button>
-                                )}
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {addingKanbanCol === column.id ? (
-                    <form onSubmit={(e) => handleAddKanbanSubmit(e, column.id)} className="mt-4 bg-black/40 p-3 rounded-2xl border border-cyan-500/30 space-y-2.5">
-                      <input
-                        autoFocus
-                        type="text"
-                        aria-label="Título do novo cartão"
-                        value={newKanbanTitle}
-                        onChange={(e) => setNewKanbanTitle(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === 'Escape') setAddingKanbanCol(null); }}
-                        placeholder="Título do cartão..."
-                        className="w-full bg-white/5 border border-white/10 rounded-xl p-2.5 text-base sm:text-sm text-white focus:outline-none focus:border-cyan-500"
-                      />
-                      <div className="flex justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => { setAddingKanbanCol(null); setNewKanbanTitle(''); }}
-                          className="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-white hover:bg-white/5"
-                        >
-                          Cancelar
-                        </button>
-                        <button
-                          type="submit"
-                          disabled={!newKanbanTitle.trim()}
-                          className="px-4 py-1.5 rounded-lg text-xs font-bold bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white"
-                        >
-                          Adicionar
-                        </button>
-                      </div>
-                    </form>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => { setAddingKanbanCol(column.id); setNewKanbanTitle(''); }}
-                      className="mt-4 flex items-center justify-center gap-2 text-xs font-bold text-slate-400 hover:text-white py-3.5 bg-black/20 hover:bg-white/10 border border-white/5 hover:border-white/20 rounded-2xl w-full transition-all"
-                    >
-                      <Plus size={16} /> Adicionar Cartão
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <AgendaKanbanBoard
+            kanbanTasks={kanbanTasks}
+            query={query}
+            dragOverCol={dragOverCol}
+            setDragOverCol={setDragOverCol}
+            confirmDeleteId={confirmDeleteId}
+            editingKanbanId={editingKanbanId}
+            setEditingKanbanId={setEditingKanbanId}
+            editKanbanTitle={editKanbanTitle}
+            setEditKanbanTitle={setEditKanbanTitle}
+            addingKanbanCol={addingKanbanCol}
+            setAddingKanbanCol={setAddingKanbanCol}
+            newKanbanTitle={newKanbanTitle}
+            setNewKanbanTitle={setNewKanbanTitle}
+            onMoveTask={moveTask}
+            onDeleteTask={deleteKanbanTask}
+            onStartEdit={handleStartEditKanban}
+            onSaveEdit={handleSaveEditKanban}
+            onAddSubmit={handleAddKanbanSubmit}
+            triggerSafeDelete={triggerSafeDelete}
+            runAction={runAction}
+          />
         )}
       </main>
 
       {/* ================= MODAL DE DETALHES DO DIA / CAIXA ================= */}
       {selectedDayModal.isOpen && selectedDayModal.date && (
-        <div
-          className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center z-50 p-4"
-          onClick={fecharDiaModal}
-          role="dialog"
-          aria-modal="true"
-          aria-label={isFinanceOnly ? 'Caixa do dia' : 'Detalhes do dia'}
-        >
-          <div
-            className="bg-slate-900 border border-white/10 p-5 sm:p-7 rounded-3xl w-full max-w-lg shadow-2xl flex flex-col max-h-[85vh]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex justify-between items-start mb-5 border-b border-white/10 pb-4">
-              <div>
-                <h3 className="text-lg sm:text-xl font-bold text-white capitalize">
-                  {format(selectedDayModal.date, "EEEE, d 'de' MMMM", { locale: ptBR })}
-                </h3>
-                <p className="text-xs sm:text-sm text-slate-400 mt-1 font-medium">
-                  {isFinanceOnly
-                    ? 'Detalhamento completo de receitas e despesas do dia'
-                    : 'Resumo completo de compromissos, tarefas e caixa'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={fecharDiaModal}
-                aria-label="Fechar"
-                className="p-2 text-slate-400 hover:text-white hover:bg-white/10 rounded-xl transition-colors"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto space-y-6 custom-scrollbar pr-2">
-
-              {/* Compromissos (oculto quando foco é só Caixa) */}
-              {!isFinanceOnly && (
-                <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <h4 className="text-xs font-bold uppercase tracking-widest text-cyan-400 flex items-center gap-2">
-                      <CalendarIcon size={14} /> Compromissos
-                    </h4>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const targetDate = selectedDayModal.date;
-                        fecharDiaModal();
-                        abrirModalNovoEvento(targetDate);
-                      }}
-                      className="text-[11px] font-bold text-cyan-300 bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors"
-                    >
-                      <Plus size={12} /> Agendar neste dia
-                    </button>
-                  </div>
-
-                  {eventosModal.length === 0 ? (
-                    <p className="text-xs sm:text-sm text-slate-500 font-medium bg-black/20 p-4 rounded-2xl border border-white/5 text-center">Nenhum evento agendado.</p>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {eventosModal.map((evento) => {
-                        const style = getCategoryStyle(evento.category);
-                        const confirmKey = `ev-${evento.id}`;
-                        const isConfirming = confirmDeleteId === confirmKey;
-                        const concluido = Boolean(evento.is_completed);
-
-                        return (
-                          <div key={evento.id} className={`border p-4 rounded-2xl flex flex-col gap-2 transition-colors ${style.card} ${concluido ? 'opacity-60' : ''}`}>
-                            <div className="flex justify-between items-start gap-2">
-                              <div className="overflow-hidden">
-                                <span className={`text-sm sm:text-base font-bold text-slate-100 block truncate ${concluido ? 'line-through' : ''}`}>{evento.title}</span>
-                                <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wider bg-black/30 px-2 py-0.5 rounded-md mt-1 inline-block">
-                                  {style.label}
-                                </span>
-                              </div>
-
-                              <div className="flex items-center gap-1 shrink-0">
-                                {evento.time && (
-                                  <span className="text-xs font-bold font-mono text-cyan-300 bg-black/40 px-2.5 py-1 rounded-lg mr-1">
-                                    <Clock size={12} className="inline mr-1 pb-0.5" />
-                                    {evento.time.substring(0, 5)}
-                                    {evento.end_time ? ` – ${evento.end_time.substring(0, 5)}` : ''}
-                                  </span>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => runAction(() => toggleItemCompletion(evento.id, concluido))}
-                                  className={`p-2 rounded-xl transition-colors ${concluido ? 'text-emerald-300 bg-emerald-500/15' : 'text-slate-300 hover:text-emerald-300 hover:bg-white/10'}`}
-                                  title={concluido ? 'Reabrir compromisso' : 'Marcar como concluído'}
-                                  aria-label={concluido ? 'Reabrir compromisso' : 'Marcar como concluído'}
-                                >
-                                  <CheckCircle2 size={15} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleEditClick(evento)}
-                                  className="p-2 text-slate-300 hover:text-cyan-300 hover:bg-white/10 rounded-xl transition-colors"
-                                  title="Editar evento"
-                                  aria-label="Editar evento"
-                                >
-                                  <Edit2 size={15} />
-                                </button>
-                                <DeleteButton
-                                  confirming={isConfirming}
-                                  onClick={() => triggerSafeDelete(confirmKey, () => deleteAgendaItem(evento.id))}
-                                  title="Excluir evento"
-                                  iconSize={15}
-                                  className="p-2 rounded-xl text-[11px]"
-                                  confirmClassName="bg-rose-500 text-white px-2.5 animate-pulse"
-                                  idleClassName="text-slate-300 hover:text-rose-400 hover:bg-rose-500/20"
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Tarefas do dia (oculto quando foco é só Caixa) */}
-              {!isFinanceOnly && (
-                <div>
-                  <h4 className="text-xs font-bold uppercase tracking-widest text-amber-400 mb-3 flex items-center gap-2">
-                    <CheckSquare size={14} /> Tarefas do Dia
-                  </h4>
-                  {tarefasModal.length === 0 ? (
-                    <p className="text-xs sm:text-sm text-slate-500 font-medium bg-black/20 p-4 rounded-2xl border border-white/5 text-center">Nenhuma tarefa vinculada a esta data.</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {tarefasModal.map((task) => {
-                        const isEditingModalTask = editingInboxId === task.id;
-                        const confirmModalTaskKey = `modal-inbox-${task.id}`;
-                        const isConfirmingModalTask = confirmDeleteId === confirmModalTaskKey;
-
-                        return (
-                          <div key={task.id} className="flex items-center justify-between gap-2 p-3.5 rounded-2xl bg-white/5 border border-white/10">
-                            {isEditingModalTask ? (
-                              <div className="flex items-center gap-2 w-full">
-                                <input
-                                  autoFocus
-                                  type="text"
-                                  aria-label="Título da tarefa"
-                                  value={editInboxTitle}
-                                  onChange={(e) => setEditInboxTitle(e.target.value)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') handleSaveEditInbox(task.id, { mantemData: true });
-                                    if (e.key === 'Escape') setEditingInboxId(null);
-                                  }}
-                                  className="flex-1 bg-black/60 border border-cyan-500/40 rounded-xl px-3 py-1.5 text-base sm:text-sm text-white focus:outline-none"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => handleSaveEditInbox(task.id, { mantemData: true })}
-                                  aria-label="Salvar tarefa"
-                                  className="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-bold"
-                                >
-                                  <Check size={14} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingInboxId(null)}
-                                  aria-label="Cancelar edição"
-                                  className="p-1.5 bg-white/5 text-slate-400 hover:text-white rounded-xl"
-                                >
-                                  <X size={14} />
-                                </button>
-                              </div>
-                            ) : (
-                              <>
-                                <div className="flex items-center gap-3 min-w-0 flex-1">
-                                  <input
-                                    type="checkbox"
-                                    aria-label={`Concluir "${task.title}"`}
-                                    checked={Boolean(task.completed)}
-                                    onChange={() => runAction(() => toggleInboxTask(task.id, task.completed))}
-                                    className="w-4 h-4 rounded border-white/20 bg-black/40 text-cyan-500 cursor-pointer shrink-0"
-                                  />
-                                  <span className={`text-sm font-medium truncate ${task.completed ? 'line-through text-slate-500' : 'text-slate-200'}`}>
-                                    {task.title}
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleStartEditInbox(task)}
-                                    className="p-1.5 text-slate-400 hover:text-cyan-400 rounded-lg hover:bg-white/10 transition-colors"
-                                    title="Editar tarefa"
-                                    aria-label="Editar tarefa"
-                                  >
-                                    <Edit2 size={14} />
-                                  </button>
-                                  <DeleteButton
-                                    confirming={isConfirmingModalTask}
-                                    onClick={() => triggerSafeDelete(confirmModalTaskKey, () => deleteInboxTask(task.id))}
-                                    title="Excluir tarefa"
-                                    confirmLabel="Apagar?"
-                                    iconSize={14}
-                                    className="p-1.5 rounded-lg text-[10px]"
-                                    confirmClassName="bg-rose-500 text-white px-2"
-                                  />
-                                </div>
-                              </>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Caixa do dia */}
-              <div>
-                <h4 className="text-xs font-bold uppercase tracking-widest text-emerald-400 mb-3 flex items-center gap-2">
-                  <Wallet size={14} /> Caixa do Dia ({transacoesModal.length})
-                </h4>
-
-                {transacoesModal.length > 0 && (
-                  <div className="grid grid-cols-3 gap-2 mb-3 bg-black/30 border border-white/10 rounded-2xl p-3 text-center">
-                    <div>
-                      <div className="text-[10px] font-bold uppercase text-slate-400">Receitas</div>
-                      <div className="font-mono text-xs sm:text-sm font-bold text-emerald-400 mt-0.5">
-                        + R$ {resumoCaixaModal.receitas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                      </div>
-                    </div>
-                    <div className="border-x border-white/10">
-                      <div className="text-[10px] font-bold uppercase text-slate-400">Despesas</div>
-                      <div className="font-mono text-xs sm:text-sm font-bold text-rose-400 mt-0.5">
-                        - R$ {resumoCaixaModal.despesas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] font-bold uppercase text-slate-400">Saldo do dia</div>
-                      <div className={`font-mono text-xs sm:text-sm font-bold mt-0.5 ${resumoCaixaModal.saldo >= 0 ? 'text-cyan-300' : 'text-rose-400'}`}>
-                        {resumoCaixaModal.saldo >= 0 ? '+' : '-'} R$ {Math.abs(resumoCaixaModal.saldo).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {transacoesModal.length === 0 ? (
-                  <p className="text-xs sm:text-sm text-slate-500 font-medium bg-black/20 p-4 rounded-2xl border border-white/5 text-center">Nenhuma movimentação financeira.</p>
-                ) : (
-                  <div className="space-y-2.5">
-                    {transacoesModal.map((transacao) => {
-                      const isDespesa = transacao.type === 'despesa';
-                      const isPendente = (transacao.status || 'pago') === 'pendente';
-                      return (
-                        <div key={transacao.id} className={`p-4 rounded-2xl border flex justify-between items-center gap-3 ${isDespesa ? 'bg-rose-500/10 border-rose-500/20 text-rose-300' : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'}`}>
-                          <div className="overflow-hidden">
-                            <span className="text-sm font-bold block truncate">{tituloTransacao(transacao)}</span>
-                            <div className="flex items-center gap-2 mt-1">
-                              <span className="text-[10px] font-bold uppercase opacity-70 tracking-wider">{transacao.category}</span>
-                              {isPendente && (
-                                <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                                  Pendente
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="font-mono font-bold text-sm sm:text-base">
-                              {isDespesa ? '-' : '+'} R$ {Number(transacao.amount).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                            </span>
-                            {isPendente && (
-                              <button
-                                type="button"
-                                onClick={() => runAction(() => toggleTransactionStatus(transacao.id), 'Não foi possível dar baixa.')}
-                                title="Dar baixa rápida"
-                                aria-label="Dar baixa rápida"
-                                className="p-1.5 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 rounded-lg border border-emerald-500/30 transition-colors"
-                              >
-                                <CheckCircle2 size={15} />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="mt-5 pt-4 border-t border-white/10 flex justify-between gap-3">
-              {isFinanceOnly ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDayModal((prev) => ({ ...prev, focus: 'all' }))}
-                    className="flex-1 px-4 py-2.5 bg-white/5 hover:bg-white/10 text-slate-300 text-xs sm:text-sm font-bold rounded-xl transition-colors"
-                  >
-                    Ver Dia Completo
-                  </button>
-                  <button
-                    type="button"
-                    onClick={fecharDiaModal}
-                    className="flex-1 px-4 py-2.5 bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 text-xs sm:text-sm font-bold rounded-xl transition-colors"
-                  >
-                    Fechar
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCurrentDate(selectedDayModal.date);
-                      setActiveTab('inbox');
-                      fecharDiaModal();
-                    }}
-                    className="flex-1 px-4 py-2.5 bg-white/5 hover:bg-white/10 text-slate-300 text-xs sm:text-sm font-bold rounded-xl transition-colors"
-                  >
-                    Ir para o Inbox do Dia
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCurrentDate(selectedDayModal.date);
-                      setCalendarMode('day');
-                      fecharDiaModal();
-                    }}
-                    className="flex-1 px-4 py-2.5 bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 text-xs sm:text-sm font-bold rounded-xl transition-colors"
-                  >
-                    Abrir Visão Diária
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
+        <AgendaDayModal
+          date={selectedDayModal.date}
+          isFinanceOnly={isFinanceOnly}
+          eventosModal={eventosModal}
+          tarefasModal={tarefasModal}
+          transacoesModal={transacoesModal}
+          resumoCaixaModal={resumoCaixaModal}
+          confirmDeleteId={confirmDeleteId}
+          editingInboxId={editingInboxId}
+          setEditingInboxId={setEditingInboxId}
+          editInboxTitle={editInboxTitle}
+          setEditInboxTitle={setEditInboxTitle}
+          onClose={fecharDiaModal}
+          onSwitchToAllFocus={() => setSelectedDayModal((prev) => ({ ...prev, focus: 'all' }))}
+          onScheduleNewOnDate={(targetDate) => {
+            fecharDiaModal();
+            abrirModalNovoEvento(targetDate);
+          }}
+          onToggleEvent={toggleItemCompletion}
+          onEditEvent={handleEditClick}
+          onDeleteEvent={deleteAgendaItem}
+          onToggleInbox={toggleInboxTask}
+          onStartEditInbox={handleStartEditInbox}
+          onSaveEditInbox={handleSaveEditInbox}
+          onDeleteInbox={deleteInboxTask}
+          onToggleTransaction={toggleTransactionStatus}
+          onOpenInboxForDate={(date) => {
+            setCurrentDate(date);
+            setActiveTab('inbox');
+            fecharDiaModal();
+          }}
+          onOpenDayViewForDate={(date) => {
+            setCurrentDate(date);
+            setCalendarMode('day');
+            fecharDiaModal();
+          }}
+          triggerSafeDelete={triggerSafeDelete}
+          runAction={runAction}
+        />
       )}
 
       {/* ================= MODAL DE CRIAR / EDITAR EVENTOS ================= */}
       {isModalOpen && (
-        <form
+        <AgendaEventModal
+          editingId={editingId}
+          newItem={newItem}
+          setNewItem={setNewItem}
+          formError={formError}
+          setFormError={setFormError}
+          isSubmitting={isSubmitting}
+          isRecurring={isRecurring}
+          setIsRecurring={setIsRecurring}
+          recurrenceType={recurrenceType}
+          setRecurrenceType={setRecurrenceType}
+          recurrenceEndDate={recurrenceEndDate}
+          setRecurrenceEndDate={setRecurrenceEndDate}
+          recorrencia={recorrencia}
           onSubmit={handleAddSubmit}
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center z-[100] sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label={editingId ? 'Editar compromisso' : 'Novo compromisso'}
-        >
-          <div className="bg-[#1e2330] w-full max-w-md sm:rounded-3xl rounded-t-3xl shadow-2xl flex flex-col animate-in slide-in-from-bottom-full sm:zoom-in-95 duration-200 border border-white/10 max-h-[90vh]">
-
-            <div className="flex justify-between items-center px-4 py-3.5 border-b border-white/5 bg-[#171b26] sm:rounded-t-3xl rounded-t-3xl shrink-0">
-              <button type="button" onClick={fecharModalFormulario} aria-label="Fechar" className="p-2 text-slate-400 hover:text-white rounded-full hover:bg-white/10 transition-colors">
-                <X size={22} />
-              </button>
-              <span className="text-xs font-bold uppercase tracking-widest text-slate-400">
-                {editingId ? 'Editar Compromisso' : 'Novo Compromisso'}
-              </span>
-              <button
-                type="submit"
-                disabled={isSubmitting || !newItem.title.trim()}
-                className="bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white px-5 py-2 rounded-full text-xs sm:text-sm font-bold transition-all shadow-md active:scale-95"
-              >
-                {isSubmitting ? 'Salvando...' : 'Salvar'}
-              </button>
-            </div>
-
-            <div className="p-6 overflow-y-auto space-y-6 pb-10 custom-scrollbar">
-
-              {formError && (
-                <div role="alert" className="text-xs font-semibold text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">
-                  {formError}
-                </div>
-              )}
-
-              <div>
-                <input
-                  autoFocus
-                  required
-                  type="text"
-                  aria-label="Título"
-                  value={newItem.title}
-                  onChange={(e) => { setNewItem({ ...newItem, title: e.target.value }); setFormError(''); }}
-                  className="w-full bg-transparent border-b border-white/10 focus:border-cyan-500 text-xl sm:text-2xl font-bold text-white placeholder:text-slate-500 pb-2.5 outline-none transition-colors"
-                  placeholder="Adicionar título..."
-                />
-              </div>
-
-              <div className="flex items-start gap-4">
-                <Clock className="text-cyan-400 mt-2.5 shrink-0" size={22} />
-                <div className="flex-1 space-y-3">
-                  <div>
-                    <label htmlFor="ag-data" className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Data</label>
-                    <input
-                      id="ag-data"
-                      required
-                      type="date"
-                      value={newItem.date}
-                      onChange={(e) => setNewItem({ ...newItem, date: e.target.value })}
-                      className="w-full bg-black/40 border border-white/10 hover:border-white/20 rounded-xl p-3 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-cyan-500 [color-scheme:dark] transition-all cursor-pointer"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label htmlFor="ag-hora" className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Início (Opcional)</label>
-                      <input
-                        id="ag-hora"
-                        type="time"
-                        value={newItem.time}
-                        onChange={(e) => {
-                          const novoInicio = e.target.value;
-                          setFormError('');
-                          setNewItem((prev) => ({
-                            ...prev,
-                            time: novoInicio,
-                            end_time: !novoInicio
-                              ? ''
-                              : !prev.end_time || prev.end_time <= novoInicio
-                                ? somarUmaHora(novoInicio)
-                                : prev.end_time
-                          }));
-                        }}
-                        className="w-full bg-black/40 border border-white/10 hover:border-white/20 rounded-xl p-3 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-cyan-500 [color-scheme:dark] transition-all cursor-pointer"
-                      />
-                    </div>
-
-                    <div>
-                      <label htmlFor="ag-hora-fim" className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Término (Opcional)</label>
-                      <input
-                        id="ag-hora-fim"
-                        type="time"
-                        min={newItem.time || undefined}
-                        disabled={!newItem.time}
-                        value={newItem.end_time}
-                        onChange={(e) => {
-                          setFormError('');
-                          setNewItem({ ...newItem, end_time: e.target.value });
-                        }}
-                        className="w-full bg-black/40 border border-white/10 hover:border-white/20 disabled:opacity-40 rounded-xl p-3 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-cyan-500 [color-scheme:dark] transition-all cursor-pointer"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {!editingId && (
-                <div className="flex items-start gap-4">
-                  <RefreshCw className="text-cyan-400 mt-1 shrink-0" size={22} />
-                  <div className="flex-1 flex flex-col gap-3">
-                    <label className="flex items-center gap-2.5 text-sm font-medium text-slate-200 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={isRecurring}
-                        onChange={(e) => { setIsRecurring(e.target.checked); setFormError(''); }}
-                        className="w-4 h-4 rounded border-white/20 bg-black/40 text-cyan-500 focus:ring-cyan-500/50 cursor-pointer"
-                      />
-                      Repetir este compromisso
-                    </label>
-
-                    {isRecurring && (
-                      <div className="flex flex-col gap-3 p-3.5 bg-black/20 rounded-xl border border-white/5 animate-in fade-in zoom-in-95 duration-200">
-                        <div className="flex flex-col sm:flex-row gap-3">
-                          <div className="flex-1">
-                            <label htmlFor="ag-freq" className="block text-[10px] text-slate-400 font-bold uppercase mb-1">Frequência</label>
-                            <select
-                              id="ag-freq"
-                              value={recurrenceType}
-                              onChange={(e) => setRecurrenceType(e.target.value)}
-                              className="w-full bg-black/40 border border-white/10 rounded-xl p-2.5 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-cyan-500 cursor-pointer"
-                            >
-                              <option value="daily" className="bg-slate-900">Diariamente</option>
-                              <option value="weekly" className="bg-slate-900">Semanalmente</option>
-                              <option value="monthly" className="bg-slate-900">Mensalmente</option>
-                            </select>
-                          </div>
-
-                          <div className="flex-1">
-                            <label htmlFor="ag-fim" className="block text-[10px] text-slate-400 font-bold uppercase mb-1">Até quando?</label>
-                            <input
-                              id="ag-fim"
-                              required={isRecurring}
-                              type="date"
-                              min={newItem.date}
-                              value={recurrenceEndDate}
-                              onChange={(e) => { setRecurrenceEndDate(e.target.value); setFormError(''); }}
-                              className="w-full bg-black/40 border border-white/10 rounded-xl p-2.5 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-cyan-500 [color-scheme:dark] cursor-pointer"
-                            />
-                          </div>
-                        </div>
-
-                        {recorrencia && (
-                          <p className="text-[11px] text-slate-400 leading-relaxed">
-                            {recorrencia.datas.length === 0
-                              ? 'A data final precisa ser igual ou posterior à data inicial.'
-                              : `Serão criados ${recorrencia.datas.length} compromissos${
-                                  recorrencia.truncado
-                                    ? `, limitados a ${MAX_RECORRENCIAS} (o último será em ${format(parseISO(recorrencia.datas[recorrencia.datas.length - 1]), 'dd/MM/yyyy')}). Escolha uma data final mais próxima para cobrir só o período desejado.`
-                                    : '.'
-                                }`}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <div className="flex items-center gap-4">
-                <Tag className="text-cyan-400 shrink-0" size={22} />
-                <div className="flex-1">
-                  <label htmlFor="ag-categoria" className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Categoria</label>
-                  <select
-                    id="ag-categoria"
-                    value={newItem.category}
-                    onChange={(e) => setNewItem({ ...newItem, category: e.target.value })}
-                    className="w-full bg-black/40 border border-white/10 hover:border-white/20 rounded-xl p-3 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-cyan-500 cursor-pointer transition-all"
-                  >
-                    {Object.entries(EVENT_CATEGORIES).map(([key, cfg]) => (
-                      <option key={key} value={key} className="bg-slate-900">{cfg.label}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-            </div>
-          </div>
-        </form>
+          onClose={fecharModalFormulario}
+        />
       )}
     </div>
   );
