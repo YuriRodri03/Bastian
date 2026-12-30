@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { usePomodoroStore } from '../store/usePomodoroStore';
-import { formatPomodoroTime } from './PomodoroWidget';
-import { 
-  Play, Pause, RotateCcw, Bell, X, Maximize2, Minimize2, Flame 
+import { usePomodoroStore, formatPomodoroTime } from '../store/usePomodoroStore';
+import {
+  Play, Pause, RotateCcw, Bell, X, Maximize2, Minimize2, Flame
 } from 'lucide-react';
 
 export default function FloatingPomodoro() {
@@ -14,7 +13,6 @@ export default function FloatingPomodoro() {
     pomodoroMode,
     timeLeft,
     isRunning,
-    completedCycles,
     isFloatingPinned,
     toast,
     tick,

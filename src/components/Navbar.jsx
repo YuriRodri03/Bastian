@@ -1,15 +1,17 @@
-import React, { useState, useEffect } from 'react';
-import { Target, Dumbbell, Command, User, LogOut, Wallet, LayoutDashboard, Bell, BellRing, BellOff } from 'lucide-react'; 
+import React, { useState, useEffect, useRef } from 'react';
+import { Target, Dumbbell, Command, User, LogOut, Wallet, LayoutDashboard, Bell, BellRing, BellOff } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
 import { toast } from 'react-hot-toast';
-import { ativarNotificacoes } from '../utils/pushSetup';
+import { registrarPushNoCelular } from '../services/pushService';
 
 export default function Navbar() {
-  const location = useLocation(); 
+  const location = useLocation();
   const { user, signOut } = useAuthStore();
-  
+
   const [pushStatus, setPushStatus] = useState('default');
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profileRef = useRef(null);
 
   useEffect(() => {
     if ('Notification' in window) {
@@ -17,14 +19,30 @@ export default function Navbar() {
     }
   }, []);
 
+  useEffect(() => {
+    if (!profileOpen) return;
+    const handleClickOutside = (event) => {
+      if (profileRef.current && !profileRef.current.contains(event.target)) {
+        setProfileOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [profileOpen]);
+
   const handleAtivarPush = async () => {
     if (!user) return;
-    
+
     if (pushStatus === 'granted') {
-      toast('Os protocolos de notificação já estão ativos, senhor.', {
-        icon: '✅',
-        style: { background: '#064e3b', color: '#34d399', border: '1px solid #059669' }
-      });
+      const sync = await registrarPushNoCelular();
+      if (sync.ok) {
+        toast('Os protocolos de notificação já estão ativos e sincronizados, senhor.', {
+          icon: '✅',
+          style: { background: '#064e3b', color: '#34d399', border: '1px solid #059669' }
+        });
+      } else {
+        toast.error('Não foi possível sincronizar este dispositivo para notificações.');
+      }
       return;
     }
 
@@ -35,24 +53,27 @@ export default function Navbar() {
       return;
     }
 
-    try {
-      await ativarNotificacoes(user);
-      
-      const novoStatus = Notification.permission;
-      setPushStatus(novoStatus);
+    const resultado = await registrarPushNoCelular();
+    if ('Notification' in window) {
+      setPushStatus(Notification.permission);
+    }
 
-      if (novoStatus === 'granted') {
-        toast.success('Protocolos de notificação do Bastian ativados!', {
-          icon: '🔔',
-          style: {
-            background: '#083344', 
-            color: '#22d3ee', 
-            border: '1px solid #06b6d4',
-          },
-        });
-      }
-    } catch (error) {
-      console.error("Erro ao ativar push:", error);
+    if (resultado.ok) {
+      toast.success('Protocolos de notificação do Bastian ativados!', {
+        icon: '🔔',
+        style: {
+          background: '#083344',
+          color: '#22d3ee',
+          border: '1px solid #06b6d4'
+        }
+      });
+    } else if (resultado.motivo === 'nao_suportado') {
+      toast.error('Este navegador não suporta Web Push (no iPhone, instale o app na Tela de Início).');
+    } else if (resultado.motivo === 'bloqueado') {
+      toast.error('O navegador bloqueou as notificações. Libere nas configurações do site.');
+    } else if (resultado.motivo === 'negado') {
+      toast('Permissão de notificação não concedida.');
+    } else {
       toast.error('Houve uma falha de comunicação nos protocolos.');
     }
   };
@@ -62,7 +83,7 @@ export default function Navbar() {
       {/* Margem reduzida no mobile: px-2 */}
       <div className="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-14 sm:h-16">
-          
+
           {/* 1. LOGO E MARCA */}
           <Link to="/" className="flex items-center gap-1.5 sm:gap-2 cursor-pointer transition-opacity hover:opacity-80">
             <div className="bg-indigo-500/20 p-1.5 sm:p-2 rounded-lg border border-indigo-500/30">
@@ -76,52 +97,52 @@ export default function Navbar() {
 
           {/* 2. NAVEGAÇÃO CENTRAL (Bastian removido, foco direto nos módulos) */}
           <div className="flex bg-slate-900 p-1 rounded-xl border border-slate-700/50 shadow-inner">
-            
-            <Link 
+
+            <Link
               to="/dashboard"
               className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1.5 rounded-lg text-sm font-medium transition-all duration-300 ${
                 location.pathname === '/dashboard' || location.pathname === '/'
-                  ? 'bg-slate-800 text-cyan-400 shadow-sm' 
+                  ? 'bg-slate-800 text-cyan-400 shadow-sm'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
               }`}
             >
-              <LayoutDashboard className="w-4 h-4 shrink-0" /> 
+              <LayoutDashboard className="w-4 h-4 shrink-0" />
               <span className="hidden md:inline">Dashboard</span>
             </Link>
 
-            <Link 
+            <Link
               to="/financeiro"
               className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1.5 rounded-lg text-sm font-medium transition-all duration-300 ${
-                location.pathname === '/financeiro' 
-                  ? 'bg-slate-800 text-emerald-400 shadow-sm' 
+                location.pathname === '/financeiro'
+                  ? 'bg-slate-800 text-emerald-400 shadow-sm'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
               }`}
             >
-              <Wallet className="w-4 h-4 shrink-0" /> 
+              <Wallet className="w-4 h-4 shrink-0" />
               <span className="hidden md:inline">Financeiro</span>
             </Link>
 
-            <Link 
+            <Link
               to="/agenda"
               className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1.5 rounded-lg text-sm font-medium transition-all duration-300 ${
-                location.pathname === '/agenda' 
-                  ? 'bg-slate-800 text-indigo-400 shadow-sm' 
+                location.pathname === '/agenda'
+                  ? 'bg-slate-800 text-indigo-400 shadow-sm'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
               }`}
             >
-              <Target className="w-4 h-4 shrink-0" /> 
+              <Target className="w-4 h-4 shrink-0" />
               <span className="hidden md:inline">Agenda</span>
             </Link>
-            
-            <Link 
+
+            <Link
               to="/treino"
               className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1.5 rounded-lg text-sm font-medium transition-all duration-300 ${
                 location.pathname === '/treino' || location.pathname === '/academia'
-                  ? 'bg-slate-800 text-cyan-400 shadow-sm' 
+                  ? 'bg-slate-800 text-cyan-400 shadow-sm'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
               }`}
             >
-              <Dumbbell className="w-4 h-4 shrink-0" /> 
+              <Dumbbell className="w-4 h-4 shrink-0" />
               <span className="hidden md:inline">Treino</span>
             </Link>
 
@@ -129,10 +150,12 @@ export default function Navbar() {
 
           {/* 3. MENU DO USUÁRIO */}
           <div className="flex items-center gap-1 sm:gap-3">
-            
-            <button 
+
+            <button
+              type="button"
               onClick={handleAtivarPush}
               title={pushStatus === 'granted' ? 'Notificações Ativas' : 'Ativar Notificações do Bastian'}
+              aria-label={pushStatus === 'granted' ? 'Notificações Ativas' : 'Ativar Notificações do Bastian'}
               className={`flex items-center justify-center p-1.5 sm:p-2 rounded-lg transition-all duration-300 border ${
                 pushStatus === 'granted'
                   ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30 hover:bg-emerald-500/20'
@@ -150,15 +173,52 @@ export default function Navbar() {
               )}
             </button>
 
-            <button className="hidden sm:flex items-center gap-2 text-slate-400 hover:text-slate-200 transition-colors p-1.5 sm:p-2 rounded-lg hover:bg-slate-800">
-              <User className="w-4 h-4 sm:w-5 sm:h-5" />
-            </button>
-            
+            <div ref={profileRef} className="relative hidden sm:block">
+              <button
+                type="button"
+                onClick={() => setProfileOpen((open) => !open)}
+                title={user?.email || 'Conta'}
+                aria-label="Menu da conta"
+                aria-expanded={profileOpen}
+                className="flex items-center gap-2 text-slate-400 hover:text-slate-200 transition-colors p-1.5 sm:p-2 rounded-lg hover:bg-slate-800"
+              >
+                <User className="w-4 h-4 sm:w-5 sm:h-5" />
+              </button>
+
+              {profileOpen && (
+                <div className="absolute right-0 mt-2 w-60 rounded-xl bg-slate-900 border border-slate-800 shadow-2xl p-3 space-y-2 z-50">
+                  <div className="px-2 py-1 border-b border-slate-800">
+                    <p className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">Conta conectada</p>
+                    <p className="text-xs text-slate-200 truncate mt-0.5">{user?.email || 'Usuário'}</p>
+                  </div>
+                  <div className="px-2 py-1 flex items-center justify-between text-xs text-slate-400">
+                    <span>Notificações Push</span>
+                    <span className={pushStatus === 'granted' ? 'text-emerald-400 font-medium' : 'text-slate-500'}>
+                      {pushStatus === 'granted' ? 'Ativas' : pushStatus === 'denied' ? 'Bloqueadas' : 'Inativas'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      signOut?.();
+                    }}
+                    className="w-full flex items-center gap-2 px-2 py-1.5 text-xs font-medium text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    Sair da conta
+                  </button>
+                </div>
+              )}
+            </div>
+
             <div className="h-5 sm:h-6 w-px bg-slate-800 mx-0.5 sm:mx-0"></div>
-            
-            <button 
-              onClick={() => signOut && signOut()} 
+
+            <button
+              type="button"
+              onClick={() => signOut && signOut()}
               title="Sair da conta"
+              aria-label="Sair da conta"
               className="flex items-center justify-center p-1.5 sm:p-2 text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors"
             >
               <LogOut className="w-4 h-4 sm:w-5 sm:h-5" />

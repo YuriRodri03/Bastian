@@ -532,7 +532,10 @@ export default function Agenda() {
   const diaModalISO = selectedDayModal.date ? format(selectedDayModal.date, 'yyyy-MM-dd') : null;
   const eventosModal = diaModalISO ? sortEventsByTime(eventosPorDia.get(diaModalISO) || []) : [];
   const tarefasModal = diaModalISO ? tarefasPorDia.get(diaModalISO) || [] : [];
-  const transacoesModal = diaModalISO ? transacoesPorDia.get(diaModalISO) || [] : [];
+  const transacoesModal = useMemo(
+    () => (diaModalISO ? transacoesPorDia.get(diaModalISO) || [] : []),
+    [diaModalISO, transacoesPorDia]
+  );
   const isFinanceOnly = selectedDayModal.focus === 'finance';
   const resumoCaixaModal = useMemo(() => resumirTransacoes(transacoesModal), [transacoesModal]);
 

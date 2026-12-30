@@ -156,7 +156,7 @@ const parseMoodLog = (log) => {
   const emoji = moodObj?.emoji || '🧠';
   const label = headerPart
     .replace(/^Humor:?\s*/i, '')
-    .replace(/^[😫😕😐🙂🤩]\s*/, '')
+    .replace(/^[😫😕😐🙂🤩]\s*/u, '')
     .trim() || moodObj?.label || 'Check-in Mental';
 
   let energy = null;

@@ -155,6 +155,7 @@ export default async function handler(req, res) {
         await dispararParaAparelhos(aparelhos, {
           titulo: 'Bom dia, senhor',
           corpo: `Resumo do dia: ${partes.join(' • ')}.`,
+          tag: `resumo-matinal-${agora.dataISO}`,
           url: contas.length > 0 ? '/financeiro' : '/agenda'
         });
       }
@@ -182,6 +183,7 @@ export default async function handler(req, res) {
         await dispararParaAparelhos(aparelhos, {
           titulo: 'Fechamento do Dia',
           corpo,
+          tag: `fechamento-dia-${agora.dataISO}`,
           url: '/financeiro'
         });
       }
@@ -225,6 +227,7 @@ export default async function handler(req, res) {
       await dispararParaAparelhos(aparelhosDoUsuario, {
         titulo: 'Compromisso Iminente',
         corpo: `${evento.title} começará às ${String(evento.time || '').substring(0, 5)}.`,
+        tag: `evento-${evento.id}`,
         url: '/agenda'
       });
     }

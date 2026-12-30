@@ -1,6 +1,7 @@
 // src/hooks/useFinanceMetrics.js
 import { useMemo } from 'react';
 import { normalizeDateISO, formatDateToBR, parseFaturaDescription } from '../utils/financeUtils';
+import { calculateStoreTotals } from '../store/useFinanceStore';
 
 /* ------------------------------------------------------------------ */
 /* Constantes e helpers                                                */
@@ -77,25 +78,10 @@ export function useFinanceMetrics({
     });
   }, [transactions, filterMonth, filterYear]);
 
-  // 3. Totais acumulados reais (histórico completo pago)
+  // 3. Totais acumulados reais (histórico completo pago) — mesma regra do store
   const { saldoRealTotal, investidoRealTotal } = useMemo(() => {
-    return transactions.reduce(
-      (acc, t) => {
-        if (statusOf(t) !== 'pago') return acc;
-        const valor = num(t.amount);
-
-        // Saldo em conta: rendimentos reinvestidos NÃO entram
-        if (t.type === 'receita' && t.category !== CAT.RENDIMENTO) acc.saldoRealTotal += valor;
-        if (t.type === 'despesa') acc.saldoRealTotal -= valor;
-
-        // Carteira: aportes e rendimentos somam, resgates subtraem
-        if (t.category === CAT.APORTE || t.category === CAT.RENDIMENTO) acc.investidoRealTotal += valor;
-        if (t.category === CAT.RESGATE) acc.investidoRealTotal -= valor;
-
-        return acc;
-      },
-      { saldoRealTotal: 0, investidoRealTotal: 0 }
-    );
+    const { balance, investedBalance } = calculateStoreTotals(transactions);
+    return { saldoRealTotal: balance, investidoRealTotal: investedBalance };
   }, [transactions]);
 
   // 4. Totais do período (operacional vs. carteira)

@@ -20,7 +20,7 @@ const normalizarTime = (t) => (typeof t === 'string' && t.trim() !== '' ? t.trim
 // Monta o registro de um INSERT, validando o essencial
 const montarItem = (item, userId) => {
   // id, user_id e created_at nunca vêm do cliente
-  const { id, user_id, created_at, ...rest } = item;
+  const { id: _id, user_id: _userId, created_at: _createdAt, ...rest } = item;
   const title = String(rest.title ?? '').trim();
   if (!title) throw new Error('O título do compromisso é obrigatório.');
   if (!isISODate(rest.date)) throw new Error('Data inválida: use o formato AAAA-MM-DD.');

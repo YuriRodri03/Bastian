@@ -1,11 +1,11 @@
 // src/store/useFinanceStore.js
 import { create } from 'zustand';
 import { supabase } from '../lib/supabase';
+import { resolveUserId, fetchAllRows, sameId } from './storeHelpers';
 
-const PAGE_SIZE = 1000; // limite padrão de linhas por requisição no Supabase
 const round2 = (v) => Math.round((v + Number.EPSILON) * 100) / 100;
 
-// Saldo em Conta e Total Investido (mesma regra do useFinanceMetrics: se mudar aqui, mude lá)
+// Saldo em Conta e Total Investido (fonte única de verdade compartilhada com useFinanceMetrics)
 export const calculateStoreTotals = (transactions = []) => {
   const totals = transactions.reduce(
     (acc, t) => {
@@ -33,33 +33,6 @@ export const calculateStoreTotals = (transactions = []) => {
 // Estado completo derivado de uma lista (transações + totais sempre juntos)
 const withTotals = (transactions) => ({ transactions, ...calculateStoreTotals(transactions) });
 
-const sameId = (a, b) => String(a) === String(b);
-
-// Busca TODAS as linhas. Sem isso o Supabase corta em 1000 e os saldos ficam errados em silêncio
-// (fácil de atingir com lançamentos repetidos em até 60 meses).
-const fetchAllTransactions = async () => {
-  const rows = [];
-  let from = 0;
-  let total = Infinity;
-
-  while (from < total) {
-    const { data, error, count } = await supabase
-      .from('transactions')
-      .select('*', { count: 'exact' })
-      .order('date', { ascending: false })
-      .order('id', { ascending: false }) // desempate: paginação precisa de ordem estável
-      .range(from, from + PAGE_SIZE - 1);
-
-    if (error) throw error;
-    total = count ?? 0;
-    if (!data || data.length === 0) break;
-
-    rows.push(...data);
-    from += data.length; // avança pelo que veio de fato (o servidor pode limitar abaixo de PAGE_SIZE)
-  }
-  return rows;
-};
-
 // Evita duas trocas de status simultâneas na mesma transação (duplo clique)
 const togglesInFlight = new Set();
 
@@ -70,11 +43,16 @@ export const useFinanceStore = create((set, get) => ({
   isLoading: false,
   error: null,
 
-  // 1. Busca inicial
+  // 1. Busca inicial (paginada para não cortar em 1000 linhas)
   fetchTransactions: async () => {
     set({ isLoading: true, error: null });
     try {
-      const rows = await fetchAllTransactions();
+      const userId = await resolveUserId();
+      if (!userId) return;
+
+      const rows = await fetchAllRows('transactions', (q) =>
+        q.eq('user_id', userId).order('date', { ascending: false }).order('id', { ascending: false })
+      );
       set(withTotals(rows));
     } catch (err) {
       console.error('Erro ao buscar dados:', err);
@@ -86,21 +64,21 @@ export const useFinanceStore = create((set, get) => ({
 
   // 2. Criar (1 objeto ou Array de parcelas em lote; o insert em array é atômico)
   addTransaction: async (transactionInput) => {
-    const { data: { user }, error: userError } = await supabase.auth.getUser();
+    const userId = await resolveUserId();
 
-    if (userError || !user) {
-      console.error('Usuário não autenticado:', userError);
+    if (!userId) {
+      console.error('Usuário não autenticado');
       throw new Error('Usuário não autenticado');
     }
 
     const itemsArray = Array.isArray(transactionInput) ? transactionInput : [transactionInput];
 
     const payloads = itemsArray.map((item) => {
-      const { id, ...dataToInsert } = item;
+      const { id: _id, ...dataToInsert } = item;
       return {
         ...dataToInsert,
         amount: Number(dataToInsert.amount) || 0,
-        user_id: user.id
+        user_id: userId
       };
     });
 

@@ -1,20 +1,54 @@
 import { create } from 'zustand';
 import { supabase } from '../lib/supabase';
+import { removerPushDoCelular } from '../services/pushService';
+import { useFinanceStore } from './useFinanceStore';
+import { useAgendaStore } from './useAgendaStore';
+import { useInboxStore } from './useInboxStore';
+import { useKanbanStore } from './useKanbanStore';
+import { useFitnessStore } from './useFitnessStore';
+import { useChatStore } from './useChatStore';
+import { useStageStore } from './useStageStore';
+import { usePomodoroStore } from './usePomodoroStore';
+
+let authSubscription = null;
+
+const resetAllUserStores = () => {
+  useFinanceStore.getState().reset?.();
+  useAgendaStore.getState().reset?.();
+  useInboxStore.getState().reset?.();
+  useKanbanStore.getState().reset?.();
+  useFitnessStore.getState().reset?.();
+  useChatStore.getState().reset?.();
+  useStageStore.getState().closeStage?.();
+  usePomodoroStore.getState().resetTimer?.();
+};
 
 export const useAuthStore = create((set) => ({
   user: null,
   session: null,
   isLoading: true,
 
-  // Inicializa checando se já existe uma sessão salva no navegador
+  // Inicializa checando se já existe uma sessão salva no navegador (idempotente)
   initialize: async () => {
-    const { data: { session } } = await supabase.auth.getSession();
-    set({ session, user: session?.user || null, isLoading: false });
-
-    // Escuta mudanças de login/logout em tempo real
-    supabase.auth.onAuthStateChange((_event, session) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
       set({ session, user: session?.user || null, isLoading: false });
-    });
+    } catch (err) {
+      console.error('Erro ao restaurar sessão:', err);
+      set({ session: null, user: null, isLoading: false });
+    }
+
+    if (!authSubscription) {
+      const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+        if (event === 'SIGNED_OUT' || !session) {
+          resetAllUserStores();
+          set({ session: null, user: null, isLoading: false });
+        } else {
+          set({ session, user: session.user, isLoading: false });
+        }
+      });
+      authSubscription = subscription;
+    }
   },
 
   signIn: async (email, password) => {
@@ -30,7 +64,13 @@ export const useAuthStore = create((set) => ({
   },
 
   signOut: async () => {
-    await supabase.auth.signOut();
-    set({ session: null, user: null });
+    // Remove a inscrição push ANTES de sair para que a RLS permita apagar o registro
+    await removerPushDoCelular();
+    try {
+      await supabase.auth.signOut();
+    } finally {
+      resetAllUserStores();
+      set({ session: null, user: null });
+    }
   }
 }));
