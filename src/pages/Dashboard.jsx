@@ -5,13 +5,15 @@ import { useAgendaStore } from '../store/useAgendaStore';
 import { useInboxStore } from '../store/useInboxStore';
 import { useKanbanStore } from '../store/useKanbanStore';
 import { useUiStore } from '../store/useUiStore';
+import { useStageStore } from '../store/useStageStore';
 import { useFinanceMetrics } from '../hooks/useFinanceMetrics';
 import { normalizeDateISO } from '../utils/financeUtils';
+import { gerarInsightsCruzados, montarBriefingDoDia } from '../services/bastian/briefingEngine';
 import { 
   Wallet, Dumbbell, Calendar as CalendarIcon, TrendingUp, TrendingDown, 
   ChevronLeft, ChevronRight, Calendar, Target, CheckSquare, Clock, 
   BarChart3, LayoutGrid, Sparkles, Eye, EyeOff, PiggyBank, Plus, 
-  AlertCircle, CheckCircle2, Layers
+  AlertCircle, AlertTriangle, CheckCircle2, Layers, Radar, Loader2
 } from 'lucide-react';
 import { 
   ComposedChart, Line, Bar, XAxis, YAxis, CartesianGrid, 
@@ -62,10 +64,11 @@ const CustomFinanceTooltip = ({ active, payload, label, hideValues }) => {
 
 export default function Dashboard() {
   const { transactions, fetchTransactions, toggleTransactionStatus } = useFinanceStore();
-  const { healthLogs, fetchHealthLogs } = useFitnessStore();
+  const { healthLogs, fichasTreino, fetchHealthLogs } = useFitnessStore();
   const { agendaItems, fetchAgendaItems } = useAgendaStore();
   const { inboxTasks, fetchInboxTasks, addInboxTask, toggleInboxTask } = useInboxStore();
   const { tasks: kanbanTasks, fetchKanbanTasks } = useKanbanStore();
+  const openStage = useStageStore((s) => s.openStage);
 
   const currentYear = new Date().getFullYear().toString();
   const currentMonth = String(new Date().getMonth() + 1).padStart(2, '0');
@@ -76,9 +79,26 @@ export default function Dashboard() {
   
   // ESTADOS DE VISÃO E INTERAÇÃO RÁPIDA
   const [isProjected, setIsProjected] = useState(false);
+  const [briefingLoading, setBriefingLoading] = useState(false);
   const hideValues = useUiStore((s) => s.privacyMode);
   const setHideValues = useUiStore((s) => s.setPrivacyMode);
   const [quickTaskTitle, setQuickTaskTitle] = useState('');
+
+  const insightsProativos = useMemo(
+    () => gerarInsightsCruzados({ transactions, agendaItems, inboxTasks, healthLogs, fichasTreino }),
+    [transactions, agendaItems, inboxTasks, healthLogs, fichasTreino]
+  );
+
+  const handleAbrirBriefing = async () => {
+    if (briefingLoading) return;
+    setBriefingLoading(true);
+    try {
+      const briefing = await montarBriefingDoDia({ incluirWeb: true });
+      openStage('briefing', briefing, 'Briefing Executivo');
+    } finally {
+      setBriefingLoading(false);
+    }
+  };
 
   useEffect(() => {
     fetchTransactions();
@@ -333,8 +353,19 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* CONTROLES DE PRIVACIDADE, PROJEÇÃO E MÊS */}
+        {/* CONTROLES DE BRIEFING, PRIVACIDADE, PROJEÇÃO E MÊS */}
         <div className="flex items-center gap-2 sm:gap-3 flex-wrap sm:flex-nowrap w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={handleAbrirBriefing}
+            disabled={briefingLoading}
+            title="Abrir Briefing Executivo do Dia (Clima, Mercado, Agenda, Finanças & Saúde)"
+            className="flex items-center justify-center gap-2 px-3.5 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl text-xs sm:text-sm font-bold bg-gradient-to-r from-cyan-500/20 to-indigo-500/20 hover:from-cyan-500/30 hover:to-indigo-500/30 text-cyan-200 border border-cyan-500/35 transition-all shadow-lg shadow-cyan-500/10 disabled:opacity-60 shrink-0"
+          >
+            {briefingLoading ? <Loader2 size={16} className="animate-spin text-cyan-300" /> : <Radar size={16} className="text-cyan-300" />}
+            <span>Briefing</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setHideValues(!hideValues)}
@@ -388,6 +419,42 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+
+      {/* RADAR PROATIVO DO BASTIAN (INSIGHTS CRUZADOS) */}
+      {insightsProativos.length > 0 && (
+        <div className="w-full max-w-7xl mb-6 grid grid-cols-1 md:grid-cols-3 gap-3">
+          {insightsProativos.slice(0, 3).map((ins) => {
+            const cls =
+              ins.severidade === 'critico'
+                ? 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+                : ins.severidade === 'atencao'
+                  ? 'bg-amber-500/10 border-amber-500/25 text-amber-100'
+                  : ins.severidade === 'positivo'
+                    ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-100'
+                    : 'bg-cyan-500/10 border-cyan-500/25 text-cyan-100';
+            const Icon =
+              ins.severidade === 'critico'
+                ? AlertCircle
+                : ins.severidade === 'atencao'
+                  ? AlertTriangle
+                  : ins.severidade === 'positivo'
+                    ? CheckCircle2
+                    : Sparkles;
+            return (
+              <div
+                key={ins.id}
+                className={`rounded-2xl border px-4 py-3 backdrop-blur-md flex items-start gap-3 shadow-lg ${cls}`}
+              >
+                <Icon size={16} className="shrink-0 mt-0.5 opacity-90" />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold leading-snug">{ins.titulo}</div>
+                  <p className="text-[11px] opacity-80 leading-relaxed mt-0.5">{ins.detalhe}</p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       <main className="w-full max-w-7xl grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
         

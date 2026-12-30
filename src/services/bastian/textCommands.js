@@ -23,6 +23,20 @@ export const parseTextCommand = (rawInput = '') => {
   const head = norm(firstSpace === -1 ? input : input.slice(0, firstSpace));
   const rest = firstSpace === -1 ? '' : input.slice(firstSpace + 1).trim();
 
+  // 0. Briefing Executivo do Dia
+  const fullNorm = norm(input);
+  if (
+    ['briefing', 'atualizar', 'atualiza', 'radar'].includes(head) ||
+    ['meu dia', 'bom dia', 'resumo do dia', 'briefing do dia'].includes(fullNorm)
+  ) {
+    return {
+      kind: 'tool',
+      toolName: 'gerar_briefing_dia',
+      args: { incluir_web: true },
+      label: 'Abrir Briefing Executivo do Dia'
+    };
+  }
+
   // 1. Consulta rápida de resumo / saldo
   if (['resumo', 'saldo', 'financas', 'extrato'].includes(head) && !rest) {
     return {

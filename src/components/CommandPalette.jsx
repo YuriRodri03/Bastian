@@ -18,7 +18,8 @@ import {
   CornerDownLeft,
   Brain,
   Eye,
-  EyeOff
+  EyeOff,
+  Radar
 } from 'lucide-react';
 
 import { parseTextCommand } from '../services/bastian/textCommands';
@@ -40,12 +41,12 @@ import {
 } from '../utils/exportData';
 
 const EXEMPLOS = [
+  'briefing',
   'despesa 45,90 almoço',
   'tarefa revisar artigo',
   'agenda 15:00 reunião orientador',
   'foco 50',
   'memorizar meta de reserva R$ 15 mil',
-  'privacidade',
   'buscar cotação do dólar'
 ];
 
@@ -97,6 +98,22 @@ export default function CommandPalette() {
   const quickActions = useMemo(() => {
     const today = getLocalTodayISO();
     const list = [
+      {
+        id: 'action-briefing',
+        group: 'Bastian',
+        label: 'Briefing Executivo do Dia',
+        keywords: 'briefing dia resumo clima mercado insights radar atualizar bom dia',
+        icon: Radar,
+        run: async () => {
+          setIsOpen(false);
+          await hidratarStoresSeNecessario();
+          await executarFerramenta(
+            'gerar_briefing_dia',
+            { incluir_web: true },
+            { exibirMensagem: (msg) => toast(msg, { icon: '📡' }) }
+          );
+        }
+      },
       {
         id: 'nav-dashboard',
         group: 'Navegação',

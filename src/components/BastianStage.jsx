@@ -5,6 +5,7 @@ import { useStageStore } from '../store/useStageStore';
 import { useAgendaStore } from '../store/useAgendaStore';
 import { useInboxStore } from '../store/useInboxStore';
 import { useUiStore } from '../store/useUiStore';
+import BriefingView from './stage/BriefingView';
 import {
   X, Sun, Cloud, CloudRain, CloudSun, Droplets, Thermometer,
   TrendingUp, TrendingDown, Landmark, Coins, Newspaper, ExternalLink,
@@ -638,7 +639,7 @@ const ProdutividadeView = ({ data, onNavigate }) => {
       {/* Atalho para a página */}
       <button
         type="button"
-        onClick={() => onNavigate(aba === 'kanban' ? '/kanban' : '/agenda')}
+        onClick={() => onNavigate('/agenda')}
         className="w-full py-2.5 bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all shadow-lg shadow-cyan-500/20"
       >
         <span>{aba === 'kanban' ? 'Abrir Quadro Kanban' : 'Abrir Agenda & Inbox'}</span>
@@ -653,6 +654,7 @@ const ProdutividadeView = ({ data, onNavigate }) => {
 /* ------------------------------------------------------------------ */
 
 const STAGE_META = {
+  briefing: { label: 'Briefing Executivo', icon: Sparkles, accent: 'text-cyan-300 bg-cyan-500/15 border-cyan-500/35' },
   clima: { label: 'Clima em Tempo Real', icon: CloudSun, accent: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/30' },
   mercado: { label: 'Cotações & Juros', icon: Coins, accent: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/30' },
   noticias: { label: 'Radar de Notícias', icon: Newspaper, accent: 'text-indigo-400 bg-indigo-500/15 border-indigo-500/30' },
@@ -723,6 +725,7 @@ export default function BastianStage() {
 
       {/* Corpo Dinâmico */}
       <div className="p-5 overflow-y-auto custom-scrollbar">
+        {viewType === 'briefing' && <BriefingView data={payload} onNavigate={handleGoTo} />}
         {viewType === 'clima' && <ClimaView data={payload} />}
         {viewType === 'mercado' && <MercadoView data={payload} />}
         {viewType === 'noticias' && <NoticiasView data={payload} />}
