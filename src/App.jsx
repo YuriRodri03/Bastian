@@ -12,14 +12,16 @@ import { useKanbanStore } from './store/useKanbanStore';
 import { useFitnessStore } from './store/useFitnessStore';
 import { useChatStore } from './store/useChatStore';
 
-// IMPORT DO SERVIÇO DE PUSH NOTIFICATION
+// IMPORT DOS SERVIÇOS (PUSH + REALTIME)
 import { sincronizarPushSeJaPermitido } from './services/pushService';
+import { iniciarRealtimeSync } from './services/realtimeSync';
 
 // IMPORTS DOS COMPONENTES GLOBAIS E PÁGINAS (CODE-SPLITTING)
 import Login from './pages/Login';
 import Navbar from './components/Navbar';
 import BarraComandoIA from './components/BarraComandoIA';
 import BastianStage from './components/BastianStage';
+import CommandPalette from './components/CommandPalette';
 import FloatingPomodoro from './components/FloatingPomodoro';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -106,7 +108,7 @@ function App() {
     initialize();
   }, [initialize]);
 
-  // MOTOR 2: CARREGAMENTO GLOBAL DE DADOS E SINCRONIZAÇÃO SILENCIOSA DE PUSH
+  // MOTOR 2: CARREGAMENTO GLOBAL DE DADOS, REALTIME SYNC E SINCRONIZAÇÃO DE PUSH
   useEffect(() => {
     if (!user) return;
 
@@ -119,6 +121,10 @@ function App() {
 
     // Renova a inscrição push sem disparar popup automático bloqueado pelo navegador
     sincronizarPushSeJaPermitido();
+
+    // Mantém celular e PC sincronizados em tempo real via Supabase Realtime
+    const stopRealtime = iniciarRealtimeSync(user.id);
+    return () => stopRealtime();
   }, [user, fetchAgendaItems, fetchTransactions, fetchInboxTasks, fetchKanbanTasks, fetchHealthLogs, fetchMemoria]);
 
   if (isLoading) {
@@ -186,8 +192,9 @@ function App() {
         </AppErrorBoundary>
       </main>
 
-      {/* Camada visual dinâmica + mente onipresente do Bastian */}
+      {/* Camada visual dinâmica + comandos por texto (Ctrl+K) e voz */}
       <BastianStage />
+      <CommandPalette />
       <BarraComandoIA />
       <FloatingPomodoro />
     </BrowserRouter>
