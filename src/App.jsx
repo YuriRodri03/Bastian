@@ -1,7 +1,8 @@
 // src/App.jsx
-import React, { Component, Suspense, lazy, useEffect } from 'react';
+import React, { Component, Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { Toaster } from 'react-hot-toast';
+import { Toaster, toast } from 'react-hot-toast';
+import { WifiOff } from 'lucide-react';
 
 // IMPORTS DOS STORES ZUSTAND
 import { useAuthStore } from './store/useAuthStore';
@@ -11,6 +12,7 @@ import { useInboxStore } from './store/useInboxStore';
 import { useKanbanStore } from './store/useKanbanStore';
 import { useFitnessStore } from './store/useFitnessStore';
 import { useChatStore } from './store/useChatStore';
+import { useStageStore } from './store/useStageStore';
 
 // IMPORT DOS SERVIÇOS (PUSH + REALTIME)
 import { sincronizarPushSeJaPermitido } from './services/pushService';
@@ -20,7 +22,6 @@ import { iniciarRealtimeSync } from './services/realtimeSync';
 import Login from './pages/Login';
 import Navbar from './components/Navbar';
 import BarraComandoIA from './components/BarraComandoIA';
-import BastianStage from './components/BastianStage';
 import CommandPalette from './components/CommandPalette';
 import FloatingPomodoro from './components/FloatingPomodoro';
 
@@ -28,19 +29,20 @@ const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Financeiro = lazy(() => import('./pages/Financeiro'));
 const Agenda = lazy(() => import('./pages/Agenda'));
 const Treino = lazy(() => import('./pages/Treino'));
+const BastianStage = lazy(() => import('./components/BastianStage'));
 
 // =====================================================================
-// 1. REGISTRO DO SERVICE WORKER (Bastian Notifier)
+// 1. REGISTRO DO SERVICE WORKER (Bastian Notifier + Offline PWA)
 // =====================================================================
-if ('serviceWorker' in navigator && 'PushManager' in window) {
+if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register('/sw.js')
       .then((registration) => {
-        console.log('Bastian Notifier (Service Worker) online. Escopo:', registration.scope);
+        console.log('Bastian Service Worker online. Escopo:', registration.scope);
       })
       .catch((error) => {
-        console.error('Falha nos sistemas de notificação:', error);
+        console.error('Falha nos sistemas de service worker:', error);
       });
   });
 }
@@ -95,6 +97,10 @@ function PageLoader() {
 
 function App() {
   const { user, initialize, isLoading } = useAuthStore();
+  const isStageOpen = useStageStore((state) => state.isOpen);
+  const [isOffline, setIsOffline] = useState(
+    () => typeof navigator !== 'undefined' && navigator.onLine === false
+  );
 
   const fetchAgendaItems = useAgendaStore((state) => state.fetchAgendaItems);
   const fetchTransactions = useFinanceStore((state) => state.fetchTransactions);
@@ -102,6 +108,29 @@ function App() {
   const fetchKanbanTasks = useKanbanStore((state) => state.fetchKanbanTasks);
   const fetchHealthLogs = useFitnessStore((state) => state.fetchHealthLogs);
   const fetchMemoria = useChatStore((state) => state.fetchMemoria);
+
+  // Monitor de conectividade (PWA offline/online)
+  useEffect(() => {
+    const handleOffline = () => setIsOffline(true);
+    const handleOnline = () => {
+      setIsOffline(false);
+      toast.success('Conexão restabelecida — sincronizando dados.');
+      if (useAuthStore.getState().user) {
+        fetchAgendaItems?.();
+        fetchTransactions?.();
+        fetchInboxTasks?.();
+        fetchKanbanTasks?.();
+        fetchHealthLogs?.();
+      }
+    };
+
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [fetchAgendaItems, fetchTransactions, fetchInboxTasks, fetchKanbanTasks, fetchHealthLogs]);
 
   // MOTOR 1: INICIALIZAÇÃO DE AUTENTICAÇÃO (com vigia único dentro do useAuthStore)
   useEffect(() => {
@@ -177,6 +206,16 @@ function App() {
 
       <Navbar />
 
+      {isOffline && (
+        <div
+          role="status"
+          className="w-full bg-amber-500/15 border-b border-amber-500/30 text-amber-200 text-xs font-medium py-2 px-4 flex items-center justify-center gap-2"
+        >
+          <WifiOff className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+          <span>Sem conexão — exibindo interface offline. Seus dados sincronizam automaticamente ao reconectar.</span>
+        </div>
+      )}
+
       <main className="bg-slate-950 min-h-screen text-slate-100 pb-24">
         <AppErrorBoundary>
           <Suspense fallback={<PageLoader />}>
@@ -192,8 +231,12 @@ function App() {
         </AppErrorBoundary>
       </main>
 
-      {/* Camada visual dinâmica + comandos por texto (Ctrl+K) e voz */}
-      <BastianStage />
+      {/* Camada visual dinâmica (carregada sob demanda) + comandos por texto (Ctrl+K) e voz */}
+      {isStageOpen && (
+        <Suspense fallback={null}>
+          <BastianStage />
+        </Suspense>
+      )}
       <CommandPalette />
       <BarraComandoIA />
       <FloatingPomodoro />

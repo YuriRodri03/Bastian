@@ -2,8 +2,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Activity, MessageSquare, Mic, Users, RefreshCw } from 'lucide-react';
 
-import { GeminiLiveConnection } from '../services/liveAiService';
-import { GerenciadorDeAudio } from '../services/audioManager';
 import { useChatStore } from '../store/useChatStore';
 import { limparMarkdown, limparConfirmacoesPendentes } from '../services/bastian/helpers';
 import {
@@ -82,7 +80,11 @@ export default function BarraComandoIA() {
     setIsIntercomActive(true);
 
     try {
-      await hidratarStoresSeNecessario();
+      const [, { GeminiLiveConnection }, { GerenciadorDeAudio }] = await Promise.all([
+        hidratarStoresSeNecessario(),
+        import('../services/liveAiService'),
+        import('../services/audioManager')
+      ]);
       if (!ativa()) return;
 
       const audio = new GerenciadorDeAudio();
