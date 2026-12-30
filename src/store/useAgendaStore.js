@@ -2,6 +2,7 @@
 import { create } from 'zustand';
 import { supabase } from '../lib/supabase';
 import { resolveUserId, fetchAllRows, isISODate, sameId } from './storeHelpers';
+import { useGoogleCalendarStore } from './useGoogleCalendarStore';
 
 // Mantém a lista sempre ordenada por data e horário
 const sortAgendaItems = (items = []) =>
@@ -104,7 +105,7 @@ export const useAgendaStore = create((set, get) => {
     },
 
     // 2. ADICIONAR (1 objeto OU um Array, para eventos recorrentes em lote)
-    addAgendaItem: async (itemInput) => {
+    addAgendaItem: async (itemInput, options = {}) => {
       const lista = Array.isArray(itemInput) ? itemInput : [itemInput];
       if (lista.length === 0) return []; // insert([]) daria erro
 
@@ -119,6 +120,10 @@ export const useAgendaStore = create((set, get) => {
 
         const inserted = data || [];
         set((state) => ({ agendaItems: sortAgendaItems([...state.agendaItems, ...inserted]) }));
+
+        if (!options?.skipGoogleSync && inserted.length > 0) {
+          useGoogleCalendarStore.getState().pushEventsIfConnected(inserted).catch(() => {});
+        }
 
         return Array.isArray(itemInput) ? inserted : inserted[0];
       } catch (error) {

@@ -11,10 +11,12 @@ import {
   Edit2,
   CheckCircle2,
   Check,
-  Wallet
+  Wallet,
+  ExternalLink
 } from 'lucide-react';
 import { getCategoryStyle, tituloTransacao } from './agendaHelpers';
 import { DeleteButton } from './AgendaPrimitives';
+import { buildGoogleCalendarTemplateUrl } from '../../services/googleCalendarService';
 
 export default function AgendaDayModal({
   date,
@@ -148,6 +150,16 @@ export default function AgendaDayModal({
                             >
                               <CheckCircle2 size={15} />
                             </button>
+                            <a
+                              href={buildGoogleCalendarTemplateUrl(evento)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="p-2 text-slate-300 hover:text-cyan-300 hover:bg-white/10 rounded-xl transition-colors"
+                              title="Abrir / Adicionar no Google Calendar"
+                              aria-label="Adicionar evento ao Google Calendar"
+                            >
+                              <ExternalLink size={15} />
+                            </a>
                             <button
                               type="button"
                               onClick={() => onEditEvent(evento)}

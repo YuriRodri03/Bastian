@@ -11,6 +11,7 @@ import { useStageStore } from './useStageStore';
 import { usePomodoroStore } from './usePomodoroStore';
 import { useMemoryStore } from './useMemoryStore';
 import { useUiStore } from './useUiStore';
+import { useGoogleCalendarStore } from './useGoogleCalendarStore';
 
 let authSubscription = null;
 
@@ -23,6 +24,7 @@ const resetAllUserStores = () => {
   useChatStore.getState().reset?.();
   useMemoryStore.getState().reset?.();
   useUiStore.getState().reset?.();
+  useGoogleCalendarStore.getState().reset?.();
   useStageStore.getState().closeStage?.();
   usePomodoroStore.getState().resetTimer?.();
 };
