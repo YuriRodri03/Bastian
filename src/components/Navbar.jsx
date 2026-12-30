@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Target, Dumbbell, Command, User, LogOut, Wallet, LayoutDashboard,
-  Bell, BellRing, BellOff, Search, Download, Brain
+  Bell, BellRing, BellOff, Search, Download, Brain, MessageSquareText
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
@@ -22,6 +22,7 @@ export default function Navbar() {
   const { user, signOut } = useAuthStore();
   const memoriesCount = useMemoryStore((s) => s.memories.length);
   const openMemoryModal = useUiStore((s) => s.openMemoryModal);
+  const openChatDrawer = useUiStore((s) => s.openChatDrawer);
 
   const [pushStatus, setPushStatus] = useState('default');
   const [profileOpen, setProfileOpen] = useState(false);
@@ -174,6 +175,16 @@ export default function Navbar() {
             >
               <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               <span className="hidden lg:inline text-[11px] font-mono text-slate-500">Ctrl K</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openChatDrawer()}
+              title="Chat Silencioso com Bastian IA (Ctrl+Shift+B)"
+              aria-label="Abrir chat silencioso com Bastian IA"
+              className="flex items-center justify-center p-1.5 sm:p-2 rounded-lg text-cyan-300/85 hover:text-cyan-200 hover:bg-cyan-950/50 border border-transparent hover:border-cyan-800/50 transition-colors"
+            >
+              <MessageSquareText className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
 
             <button

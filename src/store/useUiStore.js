@@ -22,6 +22,8 @@ const persistPrivacy = (val) => {
 export const useUiStore = create((set) => ({
   privacyMode: readInitialPrivacy(),
   memoryModalOpen: false,
+  chatDrawerOpen: false,
+  chatInitialPrompt: '',
 
   setPrivacyMode: (val) => {
     const next = Boolean(val);
@@ -39,5 +41,10 @@ export const useUiStore = create((set) => ({
   openMemoryModal: () => set({ memoryModalOpen: true }),
   closeMemoryModal: () => set({ memoryModalOpen: false }),
 
-  reset: () => set({ memoryModalOpen: false })
+  openChatDrawer: (initialPrompt = '') =>
+    set({ chatDrawerOpen: true, chatInitialPrompt: String(initialPrompt || '') }),
+  closeChatDrawer: () => set({ chatDrawerOpen: false }),
+  clearChatInitialPrompt: () => set({ chatInitialPrompt: '' }),
+
+  reset: () => set({ memoryModalOpen: false, chatDrawerOpen: false, chatInitialPrompt: '' })
 }));

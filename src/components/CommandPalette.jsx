@@ -19,7 +19,8 @@ import {
   Brain,
   Eye,
   EyeOff,
-  Radar
+  Radar,
+  MessageSquareText
 } from 'lucide-react';
 
 import { parseTextCommand } from '../services/bastian/textCommands';
@@ -112,6 +113,17 @@ export default function CommandPalette() {
             { incluir_web: true },
             { exibirMensagem: (msg) => toast(msg, { icon: '📡' }) }
           );
+        }
+      },
+      {
+        id: 'action-chat',
+        group: 'Bastian',
+        label: 'Abrir Chat Silencioso (Bastian IA)',
+        keywords: 'chat conversar perguntar texto silencioso ia jarvis bastian',
+        icon: MessageSquareText,
+        run: () => {
+          setIsOpen(false);
+          useUiStore.getState().openChatDrawer();
         }
       },
       {
@@ -320,13 +332,10 @@ export default function CommandPalette() {
       if (action) {
         action.run();
       } else if (query.trim()) {
-        // Fallback: pesquisa na web com o texto digitado
-        executarComandoTexto({
-          kind: 'tool',
-          toolName: 'pesquisar_internet',
-          args: { consulta: query.trim(), profundidade: 'rapida' },
-          label: `Pesquisar na web: "${query.trim()}"`
-        });
+        // Fallback inteligente: envia linguagem natural para o cérebro IA silencioso do Bastian
+        const prompt = query.trim();
+        setIsOpen(false);
+        useUiStore.getState().openChatDrawer(prompt);
       }
     }
   };
@@ -355,12 +364,9 @@ export default function CommandPalette() {
             } else if (quickActions[0]) {
               quickActions[0].run();
             } else if (query.trim()) {
-              executarComandoTexto({
-                kind: 'tool',
-                toolName: 'pesquisar_internet',
-                args: { consulta: query.trim(), profundidade: 'rapida' },
-                label: `Pesquisar na web: "${query.trim()}"`
-              });
+              const prompt = query.trim();
+              setIsOpen(false);
+              useUiStore.getState().openChatDrawer(prompt);
             }
           }}
           className="flex items-center gap-2.5 px-4 py-3.5 border-b border-slate-800"
@@ -378,7 +384,7 @@ export default function CommandPalette() {
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
             disabled={isRunning}
-            placeholder='Digite um comando (ex: "despesa 45 almoço", "tarefa...", "buscar dólar")...'
+            placeholder='Digite um comando ou pergunte algo em linguagem natural...'
             className="w-full bg-transparent text-sm sm:text-base text-slate-100 placeholder:text-slate-500 focus:outline-none"
           />
           {query.trim() && (
@@ -475,21 +481,18 @@ export default function CommandPalette() {
           {!parsedCommand && quickActions.length === 0 && query.trim() && (
             <button
               type="button"
-              onClick={() =>
-                executarComandoTexto({
-                  kind: 'tool',
-                  toolName: 'pesquisar_internet',
-                  args: { consulta: query.trim(), profundidade: 'rapida' },
-                  label: `Pesquisar na web: "${query.trim()}"`
-                })
-              }
-              className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-200 text-left"
+              onClick={() => {
+                const prompt = query.trim();
+                setIsOpen(false);
+                useUiStore.getState().openChatDrawer(prompt);
+              }}
+              className="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-200 text-left hover:bg-cyan-500/15 transition-colors"
             >
-              <div className="flex items-center gap-2.5">
-                <Search className="w-4 h-4 text-cyan-400" />
-                <span className="text-sm">Pesquisar na web: &ldquo;{query.trim()}&rdquo;</span>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <MessageSquareText className="w-4 h-4 text-cyan-400 shrink-0" />
+                <span className="text-sm truncate">Perguntar ao Bastian IA: &ldquo;{query.trim()}&rdquo;</span>
               </div>
-              <span className="text-[11px] font-mono text-cyan-400">Enter</span>
+              <span className="text-[11px] font-mono text-cyan-400 shrink-0">Enter</span>
             </button>
           )}
         </div>

@@ -24,24 +24,42 @@ const fetchJson = async (url, ms = 6000) => {
 
 export const buscarCambio = async () => {
   const d = await fetchJson('https://economia.awesomeapi.com.br/last/USD-BRL,EUR-BRL,BTC-BRL');
-  if (!d) return null;
-  const usd = Number(d.USDBRL?.bid || 0);
-  const usdVar = Number(d.USDBRL?.pctChange || 0);
-  const eur = Number(d.EURBRL?.bid || 0);
-  const eurVar = Number(d.EURBRL?.pctChange || 0);
-  const btc = Number(d.BTCBRL?.bid || 0);
-  const btcVar = Number(d.BTCBRL?.pctChange || 0);
-  const variacao = d.USDBRL?.pctChange !== undefined ? ` (variação de ${d.USDBRL.pctChange}% hoje)` : '';
+  if (d?.USDBRL?.bid) {
+    const usd = Number(d.USDBRL.bid || 0);
+    const usdVar = Number(d.USDBRL.pctChange || 0);
+    const eur = Number(d.EURBRL?.bid || 0);
+    const eurVar = Number(d.EURBRL?.pctChange || 0);
+    const btc = Number(d.BTCBRL?.bid || 0);
+    const btcVar = Number(d.BTCBRL?.pctChange || 0);
+    const variacao = d.USDBRL?.pctChange !== undefined ? ` (variação de ${d.USDBRL.pctChange}% hoje)` : '';
+
+    return {
+      tipo: 'cambio',
+      texto: `Cotações comerciais agora: Dólar (USD) a R$ ${usd.toFixed(2)}${variacao}, Euro (EUR) a R$ ${eur.toFixed(2)} e Bitcoin (BTC) a R$ ${btc.toLocaleString('pt-BR')}.`,
+      fonte: 'AwesomeAPI Câmbio',
+      payload: [
+        { codigo: 'USD', nome: 'Dólar (USD)', valor: usd, variacao: usdVar },
+        { codigo: 'EUR', nome: 'Euro (EUR)', valor: eur, variacao: eurVar },
+        { codigo: 'BTC', nome: 'Bitcoin (BTC)', valor: btc, variacao: btcVar }
+      ]
+    };
+  }
+
+  // Fallback gratuito quando a AwesomeAPI atinge limite de cota (429)
+  const er = await fetchJson('https://open.er-api.com/v6/latest/USD');
+  const usd = Number(er?.rates?.BRL || 0);
+  const eurRate = Number(er?.rates?.EUR || 0);
+  if (!usd) return null;
+
+  const eur = eurRate > 0 ? usd / eurRate : 0;
+  const payload = [{ codigo: 'USD', nome: 'Dólar (USD)', valor: Number(usd.toFixed(4)) }];
+  if (eur > 0) payload.push({ codigo: 'EUR', nome: 'Euro (EUR)', valor: Number(eur.toFixed(4)) });
 
   return {
     tipo: 'cambio',
-    texto: `Cotações comerciais agora: Dólar (USD) a R$ ${usd.toFixed(2)}${variacao}, Euro (EUR) a R$ ${eur.toFixed(2)} e Bitcoin (BTC) a R$ ${btc.toLocaleString('pt-BR')}.`,
-    fonte: 'AwesomeAPI Câmbio',
-    payload: [
-      { codigo: 'USD', nome: 'Dólar (USD)', valor: usd, variacao: usdVar },
-      { codigo: 'EUR', nome: 'Euro (EUR)', valor: eur, variacao: eurVar },
-      { codigo: 'BTC', nome: 'Bitcoin (BTC)', valor: btc, variacao: btcVar }
-    ]
+    texto: `Cotações comerciais agora: Dólar (USD) a R$ ${usd.toFixed(2)}${eur > 0 ? ` e Euro (EUR) a R$ ${eur.toFixed(2)}` : ''}.`,
+    fonte: 'ExchangeRate API',
+    payload
   };
 };
 
