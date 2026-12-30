@@ -75,17 +75,22 @@ export const buildGeminiHistory = (messages = []) =>
       parts: [{ text: m.text }]
     }));
 
+const DEFAULT_IMAGE_PROMPT =
+  'Analise esta imagem. Se for comprovante PIX, nota fiscal, recibo ou boleto, extraia os dados (valor, descrição, data, categoria e status) e registre no Financeiro usando registrar_dado. Caso contrário, explique e me ajude de forma executiva.';
+
 /**
- * Envia uma mensagem do usuário ao cérebro IA por texto do Bastian, executa ferramentas
- * localmente em loop quando a IA pedir e retorna a resposta final + log das ações.
+ * Envia uma mensagem do usuário (texto e/ou imagem) ao cérebro IA por texto do Bastian,
+ * executa ferramentas localmente em loop quando a IA pedir e retorna a resposta final + log das ações.
  */
 export const enviarMensagemTextoBastian = async (
   userText,
-  { history = [], onToolStatus, fetchImpl = fetch } = {}
+  { history = [], image = null, onToolStatus, fetchImpl = fetch } = {}
 ) => {
   const textoLimpo = String(userText || '').trim();
-  if (!textoLimpo) {
-    return { status: 'erro', text: 'Digite uma mensagem ou comando para o Bastian.', executedTools: [] };
+  const temImagem = Boolean(image?.base64);
+
+  if (!textoLimpo && !temImagem) {
+    return { status: 'erro', text: 'Digite uma mensagem ou anexe uma imagem para o Bastian.', executedTools: [] };
   }
 
   await hidratarStoresSeNecessario();
@@ -106,7 +111,18 @@ export const enviarMensagemTextoBastian = async (
   });
 
   const accessToken = useAuthStore.getState().session?.access_token || '';
-  const contents = [...buildGeminiHistory(history), { role: 'user', parts: [{ text: textoLimpo }] }];
+  const userParts = [];
+  if (temImagem) {
+    userParts.push({
+      inlineData: {
+        mimeType: image.mimeType || 'image/jpeg',
+        data: image.base64
+      }
+    });
+  }
+  userParts.push({ text: textoLimpo || DEFAULT_IMAGE_PROMPT });
+
+  const contents = [...buildGeminiHistory(history), { role: 'user', parts: userParts }];
   const executedTools = [];
 
   try {
@@ -114,8 +130,8 @@ export const enviarMensagemTextoBastian = async (
       const resposta = await chamarApiChat({ contents, systemInstruction, accessToken, fetchImpl });
 
       if (resposta.status === 'missing_api_key' || resposta.status === 'erro' || resposta.status === 'rate_limit') {
-        // Se for um atalho direto (ex.: "despesa 30 uber", "foco 50", "briefing"), executa localmente!
-        if (round === 0) {
+        // Se for um atalho direto sem imagem (ex.: "despesa 30 uber", "foco 50", "briefing"), executa localmente!
+        if (round === 0 && !temImagem) {
           const fallback = await tentarFallbackLocal(textoLimpo, onToolStatus);
           if (fallback) return fallback;
         }

@@ -124,4 +124,31 @@ describe('Jarvis 3 — Cérebro IA por Texto (textAiService)', () => {
     expect(res.status).toBe('missing_api_key');
     expect(res.text).toContain('GEMINI_API_KEY');
   });
+
+  it('envia inlineData e prompt padrão de comprovante quando recebe imagem sem texto', async () => {
+    let capturedBody = null;
+    const mockFetch = vi.fn(async (_url, init) => {
+      capturedBody = JSON.parse(init.body);
+      return {
+        ok: true,
+        json: async () => ({
+          status: 'sucesso',
+          text: 'Comprovante PIX de R$ 42,50 analisado.',
+          functionCalls: []
+        })
+      };
+    });
+
+    const res = await enviarMensagemTextoBastian('', {
+      image: { mimeType: 'image/jpeg', base64: 'dGVzdGU=' },
+      fetchImpl: mockFetch
+    });
+
+    expect(res.status).toBe('sucesso');
+    const lastTurn = capturedBody.contents[capturedBody.contents.length - 1];
+    expect(lastTurn.parts[0]).toEqual({
+      inlineData: { mimeType: 'image/jpeg', data: 'dGVzdGU=' }
+    });
+    expect(lastTurn.parts[1].text).toContain('comprovante PIX');
+  });
 });

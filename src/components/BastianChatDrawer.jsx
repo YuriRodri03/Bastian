@@ -8,11 +8,15 @@ import {
   Loader2,
   CheckCircle2,
   AlertCircle,
-  Wrench
+  Wrench,
+  ImagePlus,
+  Camera
 } from 'lucide-react';
+import { toast } from 'react-hot-toast';
 import { useChatStore } from '../store/useChatStore';
 import { useUiStore } from '../store/useUiStore';
 import { enviarMensagemTextoBastian } from '../services/bastian/textAiService';
+import { extractImageFromClipboard, fileToCompressedBase64 } from '../utils/imageUtils';
 
 const SUGESTOES_INICIAIS = [
   'Me dá o briefing do dia',
@@ -24,6 +28,7 @@ const SUGESTOES_INICIAIS = [
 export default function BastianChatDrawer() {
   const closeChatDrawer = useUiStore((s) => s.closeChatDrawer);
   const chatInitialPrompt = useUiStore((s) => s.chatInitialPrompt);
+  const chatInitialImage = useUiStore((s) => s.chatInitialImage);
   const clearChatInitialPrompt = useUiStore((s) => s.clearChatInitialPrompt);
 
   const silentMessages = useChatStore((s) => s.silentMessages);
@@ -31,28 +36,49 @@ export default function BastianChatDrawer() {
   const clearSilentMessages = useChatStore((s) => s.clearSilentMessages);
 
   const [input, setInput] = useState('');
+  const [attachedImage, setAttachedImage] = useState(null); // { mimeType, base64, previewUrl, name }
+  const [dragging, setDragging] = useState(false);
   const [sending, setSending] = useState(false);
   const [toolStatus, setToolStatus] = useState(null);
 
   const scrollRef = useRef(null);
   const inputRef = useRef(null);
+  const fileInputRef = useRef(null);
   const sendingRef = useRef(false);
 
-  const handleSend = async (rawText) => {
+  const anexarArquivoImagem = async (file) => {
+    if (!file) return;
+    try {
+      const compressed = await fileToCompressedBase64(file);
+      setAttachedImage(compressed);
+      setTimeout(() => inputRef.current?.focus(), 30);
+    } catch (err) {
+      toast.error(err?.message || 'Não foi possível processar a imagem.');
+    }
+  };
+
+  const handleSend = async (rawText, overrideImage = undefined) => {
     const texto = String(rawText ?? input).trim();
-    if (!texto || sendingRef.current) return;
+    const imgToSend = overrideImage !== undefined ? overrideImage : attachedImage;
+    if ((!texto && !imgToSend?.base64) || sendingRef.current) return;
 
     sendingRef.current = true;
     setSending(true);
     setToolStatus(null);
     setInput('');
+    setAttachedImage(null);
 
     const historyBefore = useChatStore.getState().silentMessages;
-    appendSilentMessage({ role: 'user', text: texto });
+    appendSilentMessage({
+      role: 'user',
+      text: texto || '📸 Imagem enviada para análise',
+      imagePreview: imgToSend?.previewUrl || null
+    });
 
     try {
       const res = await enviarMensagemTextoBastian(texto, {
         history: historyBefore,
+        image: imgToSend,
         onToolStatus: (info) => setToolStatus(info)
       });
 
@@ -71,17 +97,18 @@ export default function BastianChatDrawer() {
     }
   };
 
-  // Dispara prompt inicial se veio do CommandPalette (Ctrl+K)
+  // Dispara prompt/imagem inicial se veio do CommandPalette ou do scanner de comprovante no Financeiro
   useEffect(() => {
-    if (chatInitialPrompt) {
+    if (chatInitialPrompt || chatInitialImage) {
       const prompt = chatInitialPrompt;
+      const img = chatInitialImage;
       clearChatInitialPrompt();
-      handleSend(prompt);
+      handleSend(prompt, img);
     } else {
       setTimeout(() => inputRef.current?.focus(), 40);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chatInitialPrompt]);
+  }, [chatInitialPrompt, chatInitialImage]);
 
   // Rola suavemente para a última mensagem
   useEffect(() => {
@@ -106,6 +133,21 @@ export default function BastianChatDrawer() {
     }
   };
 
+  const handlePaste = (e) => {
+    const file = extractImageFromClipboard(e.clipboardData);
+    if (file) {
+      e.preventDefault();
+      anexarArquivoImagem(file);
+    }
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setDragging(false);
+    const file = e.dataTransfer?.files?.[0];
+    if (file) anexarArquivoImagem(file);
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-end sm:p-6 bg-black/55 backdrop-blur-xs animate-in fade-in duration-150"
@@ -116,7 +158,18 @@ export default function BastianChatDrawer() {
         if (e.target === e.currentTarget) closeChatDrawer();
       }}
     >
-      <div className="w-full sm:w-[440px] h-[88vh] sm:h-[82vh] max-h-[760px] bg-slate-900/95 border border-slate-700/80 rounded-t-3xl sm:rounded-3xl shadow-2xl shadow-black/70 flex flex-col overflow-hidden">
+      <div
+        onPaste={handlePaste}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={handleDrop}
+        className={`w-full sm:w-[440px] h-[88vh] sm:h-[82vh] max-h-[760px] bg-slate-900/95 border rounded-t-3xl sm:rounded-3xl shadow-2xl shadow-black/70 flex flex-col overflow-hidden transition-colors ${
+          dragging ? 'border-cyan-400 ring-2 ring-cyan-400/40' : 'border-slate-700/80'
+        }`}
+      >
         {/* Header */}
         <div className="px-4 py-3.5 border-b border-slate-800 bg-slate-950/70 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -126,7 +179,7 @@ export default function BastianChatDrawer() {
             <div className="min-w-0">
               <h2 className="text-sm font-bold text-white truncate">Bastian · Modo Silencioso</h2>
               <p className="text-[11px] text-slate-400 truncate">
-                Mesmo cérebro e ferramentas da voz, 100% por texto
+                Texto, ferramentas e visão (prints, PIX & notas)
               </p>
             </div>
           </div>
@@ -165,7 +218,7 @@ export default function BastianChatDrawer() {
               <div className="space-y-1">
                 <p className="text-sm font-bold text-white">Pronto, senhor.</p>
                 <p className="text-xs text-slate-400 max-w-xs">
-                  Pergunte sobre finanças, peça análises, remodele treinos, controle o Pomodoro ou grave memórias em silêncio.
+                  Converse, controle o sistema ou <span className="text-cyan-300 font-medium">cole um print (Ctrl+V)</span> / anexe foto de PIX ou nota fiscal para lançar automaticamente.
                 </p>
               </div>
               <div className="w-full grid grid-cols-1 gap-2 pt-1">
@@ -179,6 +232,14 @@ export default function BastianChatDrawer() {
                     {sug}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex items-center justify-center gap-2 text-xs font-semibold text-cyan-200 bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 rounded-xl px-3.5 py-2.5 transition-colors"
+                >
+                  <Camera className="w-3.5 h-3.5 text-cyan-300" />
+                  Enviar comprovante PIX / nota fiscal / print
+                </button>
               </div>
             </div>
           ) : (
@@ -196,6 +257,13 @@ export default function BastianChatDrawer() {
                           : 'bg-slate-950/85 border border-slate-800 text-slate-100 rounded-bl-sm'
                     }`}
                   >
+                    {msg.imagePreview && (
+                      <img
+                        src={msg.imagePreview}
+                        alt="Imagem enviada"
+                        className="mb-2 max-h-44 w-auto rounded-xl border border-white/20 object-contain bg-black/20"
+                      />
+                    )}
                     {isWarn && (
                       <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-300 mb-1">
                         <AlertCircle className="w-3.5 h-3.5" /> Aviso do sistema
@@ -234,13 +302,40 @@ export default function BastianChatDrawer() {
                 ) : (
                   <>
                     <Loader2 className="w-3.5 h-3.5 text-cyan-400 animate-spin shrink-0" />
-                    <span>Processando com Bastian IA...</span>
+                    <span>Analisando com Bastian IA...</span>
                   </>
                 )}
               </div>
             </div>
           )}
         </div>
+
+        {/* Preview da imagem anexada */}
+        {attachedImage && (
+          <div className="px-3 pt-2.5 bg-slate-950/80 border-t border-slate-800/80 flex items-center gap-3">
+            <div className="relative shrink-0">
+              <img
+                src={attachedImage.previewUrl}
+                alt="Prévia anexada"
+                className="w-14 h-14 rounded-xl object-cover border border-cyan-500/40"
+              />
+              <button
+                type="button"
+                onClick={() => setAttachedImage(null)}
+                aria-label="Remover imagem anexada"
+                className="absolute -top-1.5 -right-1.5 p-0.5 rounded-full bg-slate-900 border border-slate-600 text-slate-200 hover:text-rose-400"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-cyan-200 truncate">{attachedImage.name}</p>
+              <p className="text-[11px] text-slate-400">
+                Envie direto para ler/lançar ou digite uma instrução.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Input inferior */}
         <form
@@ -250,6 +345,28 @@ export default function BastianChatDrawer() {
           }}
           className="p-3 border-t border-slate-800 bg-slate-950/80 flex items-end gap-2 shrink-0"
         >
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) anexarArquivoImagem(file);
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={sending}
+            title="Anexar imagem, foto ou comprovante (ou cole com Ctrl+V)"
+            aria-label="Anexar imagem ou comprovante"
+            className="p-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-300 hover:text-cyan-300 disabled:opacity-40 transition-colors shrink-0"
+          >
+            <ImagePlus className="w-4 h-4" />
+          </button>
+
           <textarea
             ref={inputRef}
             rows={1}
@@ -257,12 +374,12 @@ export default function BastianChatDrawer() {
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
             disabled={sending}
-            placeholder="Fale com o Bastian por texto..."
+            placeholder={attachedImage ? 'O que fazer com esta imagem? (opcional)' : 'Digite ou cole um print (Ctrl+V)...'}
             className="flex-1 resize-none max-h-28 bg-slate-900 border border-slate-700/80 focus:border-cyan-500 rounded-2xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none custom-scrollbar"
           />
           <button
             type="submit"
-            disabled={!input.trim() || sending}
+            disabled={(!input.trim() && !attachedImage) || sending}
             aria-label="Enviar mensagem"
             className="p-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-slate-950 font-bold transition-colors shrink-0"
           >

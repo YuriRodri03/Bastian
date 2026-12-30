@@ -26,9 +26,10 @@ import {
   PieChart as PieChartIcon, TrendingUp, TrendingDown, Calendar,
   Clock, Filter, CreditCard, RefreshCw, Coins,
   Eye, EyeOff, Sparkles, PiggyBank, Landmark as Bank, Search, Repeat,
-  Download
+  Download, Camera
 } from 'lucide-react';
 import { transactionsToCSV, downloadFile } from '../utils/exportData';
+import { fileToCompressedBase64 } from '../utils/imageUtils';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { useUiStore } from '../store/useUiStore';
 
@@ -38,7 +39,9 @@ export default function Financeiro() {
   const { transactions, addTransaction, deleteTransaction, updateTransaction, fetchTransactions, isLoading, error: storeError } = useFinanceStore();
   const hideValues = useUiStore((s) => s.privacyMode);
   const toggleHideValues = useUiStore((s) => s.togglePrivacyMode);
+  const openChatDrawer = useUiStore((s) => s.openChatDrawer);
   const formRef = useRef(null);
+  const receiptInputRef = useRef(null);
   const cartIdRef = useRef(0);
   const confirmTimerRef = useRef(null);
 
@@ -309,6 +312,37 @@ export default function Financeiro() {
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 flex-wrap sm:flex-nowrap w-full sm:w-auto">
+          <input
+            ref={receiptInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              try {
+                const compressed = await fileToCompressedBase64(file);
+                openChatDrawer(
+                  'Extraia valor, descrição, data e categoria deste comprovante ou nota fiscal e registre no Financeiro.',
+                  compressed
+                );
+              } catch (err) {
+                setActionError(err?.message || 'Não foi possível ler a imagem do comprovante.');
+              }
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => receiptInputRef.current?.click()}
+            title="Ler comprovante PIX, nota fiscal ou boleto com Bastian IA"
+            aria-label="Ler comprovante com Bastian IA"
+            className="flex items-center gap-1.5 px-3 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-xs font-bold transition-all shadow-lg shrink-0"
+          >
+            <Camera size={16} className="text-cyan-300" />
+            <span className="hidden sm:inline">Comprovante</span>
+          </button>
+
           <button
             type="button"
             onClick={() => {

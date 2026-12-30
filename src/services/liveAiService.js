@@ -232,6 +232,11 @@ export class GeminiLiveConnection {
     this.enviar({ realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: base64Audio } } });
   }
 
+  enviarFrameVideo(base64Jpeg, mimeType = 'image/jpeg') {
+    if (!base64Jpeg) return false;
+    return this.enviar({ realtimeInput: { video: { mimeType, data: base64Jpeg } } });
+  }
+
   enviarComandoSilencioso(texto) {
     this.enviar({
       clientContent: { turns: [{ role: 'user', parts: [{ text: texto }] }], turnComplete: true }
