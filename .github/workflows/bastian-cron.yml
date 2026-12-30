@@ -1,0 +1,45 @@
+name: Bastian Notifications Cron
+
+on:
+  schedule:
+    # Roda a cada 15 minutos para cobrir resumo (07h), fechamento (18h) e lembretes 30 min antes
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: bastian-notifications-cron
+  cancel-in-progress: false
+
+jobs:
+  dispatch-notifications:
+    name: Trigger /api/cron
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+
+    steps:
+      - name: Call Bastian cron endpoint
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.APP_URL || 'https://usebastian.vercel.app' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::notice::Secret CRON_SECRET não configurado em Settings > Secrets and variables > Actions. Pulando execução."
+            exit 0
+          fi
+
+          ENDPOINT="${APP_URL%/}/api/cron"
+          echo "Chamando $ENDPOINT..."
+
+          HTTP_CODE=$(curl -sS --retry 2 --retry-delay 5 --max-time 30 \
+            -o /tmp/cron_response.json \
+            -w "%{http_code}" \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$ENDPOINT")
+
+          cat /tmp/cron_response.json
+          echo ""
+
+          if [ "$HTTP_CODE" -ne 200 ]; then
+            echo "::error::Endpoint retornou HTTP $HTTP_CODE"
+            exit 1
+          fi

@@ -5,8 +5,8 @@ import { createClient } from '@supabase/supabase-js';
 const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
 // Retorna data (YYYY-MM-DD), hora (0-23), minuto (0-59) e HH:MM no fuso de Fortaleza
-const getAgoraFortaleza = (offsetMinutos = 0) => {
-  const alvo = new Date(Date.now() + offsetMinutos * 60000);
+export const getAgoraFortaleza = (offsetMinutos = 0, nowMs = Date.now()) => {
+  const alvo = new Date(nowMs + offsetMinutos * 60000);
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Fortaleza',
     year: 'numeric',
@@ -30,7 +30,7 @@ const getAgoraFortaleza = (offsetMinutos = 0) => {
 };
 
 // Compatível com o pushService.js atual (coluna JSON `subscription`) e com colunas legadas
-const extrairPushSubscription = (row) => {
+export const extrairPushSubscription = (row) => {
   if (row?.subscription?.endpoint && row?.subscription?.keys?.p256dh && row?.subscription?.keys?.auth) {
     return row.subscription;
   }
@@ -41,6 +41,82 @@ const extrairPushSubscription = (row) => {
     };
   }
   return null;
+};
+
+// Com tabela cron_dispatches, tolera até 45 min de jitter do GitHub Actions sem duplicar.
+// Sem a tabela (fallback), mantém a janela estreita de 15 min.
+export const janelaResumoAtiva = (agora, horaAlvo, temDeduplicacao = true) =>
+  agora.hora === horaAlvo && agora.minuto < (temDeduplicacao ? 45 : 15);
+
+const isMissingSchemaError = (err) => {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '');
+  return (
+    code === '42703' || // undefined_column
+    code === '42P01' || // undefined_table
+    code === 'PGRST204' ||
+    code === 'PGRST205' ||
+    /notified_at|cron_dispatches/i.test(msg)
+  );
+};
+
+// Tenta registrar o disparo único na tabela cron_dispatches.
+// Retorna 'claimed' (pode enviar), 'duplicate' (já enviado hoje) ou 'unavailable' (migration pendente).
+const reivindicarDisparo = async (supabase, userId, dispatchKey) => {
+  const { error } = await supabase
+    .from('cron_dispatches')
+    .insert({ user_id: userId, dispatch_key: dispatchKey });
+
+  if (!error) return 'claimed';
+  if (String(error.code) === '23505') return 'duplicate';
+  if (isMissingSchemaError(error)) return 'unavailable';
+
+  console.error('[Bastian Cron] Erro ao registrar cron_dispatches:', error.code, error.message);
+  return 'unavailable';
+};
+
+const buscarEventosProximos = async (supabase, agora, em30Min, filtrarNotifiedAt) => {
+  const mesmoDia = em30Min.dataISO === agora.dataISO;
+
+  const aplicarFiltro = (query) => (filtrarNotifiedAt ? query.is('notified_at', null) : query);
+
+  if (mesmoDia) {
+    const query = aplicarFiltro(
+      supabase
+        .from('agenda_items')
+        .select('*')
+        .eq('date', agora.dataISO)
+        .gte('time', agora.hhmm)
+        .lte('time', em30Min.hhmm)
+        .eq('is_completed', false)
+    );
+    const { data, error } = await query;
+    return { data: data || [], error };
+  }
+
+  const [hojeFim, amanhaInicio] = await Promise.all([
+    aplicarFiltro(
+      supabase
+        .from('agenda_items')
+        .select('*')
+        .eq('date', agora.dataISO)
+        .gte('time', agora.hhmm)
+        .eq('is_completed', false)
+    ),
+    aplicarFiltro(
+      supabase
+        .from('agenda_items')
+        .select('*')
+        .eq('date', em30Min.dataISO)
+        .lte('time', em30Min.hhmm)
+        .eq('is_completed', false)
+    )
+  ]);
+
+  return {
+    data: [...(hojeFim.data || []), ...(amanhaInicio.data || [])],
+    error: hojeFim.error || amanhaInicio.error
+  };
 };
 
 export default async function handler(req, res) {
@@ -69,9 +145,11 @@ export default async function handler(req, res) {
 
   let enviados = 0;
   let removidos = 0;
+  let ignoradosDuplicados = 0;
 
   const dispararParaAparelhos = async (aparelhos, payloadObj) => {
     const payload = JSON.stringify(payloadObj);
+    let entreguesNesteDisparo = 0;
 
     await Promise.all(
       aparelhos.map(async (row) => {
@@ -81,6 +159,7 @@ export default async function handler(req, res) {
         try {
           await webpush.sendNotification(pushSub, payload);
           enviados += 1;
+          entreguesNesteDisparo += 1;
         } catch (err) {
           if (err.statusCode === 404 || err.statusCode === 410) {
             await supabase
@@ -95,13 +174,13 @@ export default async function handler(req, res) {
         }
       })
     );
+
+    return entreguesNesteDisparo;
   };
 
   try {
     // 1. Puxa todos os aparelhos registrados e agrupa por usuário (evita consultas repetidas por aparelho)
-    const { data: inscricoes, error: subErr } = await supabase
-      .from('push_subscriptions')
-      .select('*');
+    const { data: inscricoes, error: subErr } = await supabase.from('push_subscriptions').select('*');
 
     if (subErr) throw subErr;
     if (!inscricoes || inscricoes.length === 0) {
@@ -114,12 +193,16 @@ export default async function handler(req, res) {
       porUsuario.get(row.user_id).push(row);
     });
 
-    // Janela dos primeiros 15 min da hora evita repetir o briefing se o cron rodar a cada 15/30 min
-    const janelaResumo = agora.minuto < 15;
-
-    // 2. Resumo Matinal (07h)
-    if (agora.hora === 7 && janelaResumo) {
+    // 2. Resumo Matinal (07h Fortaleza — janela de 45 min protegida por cron_dispatches)
+    if (janelaResumoAtiva(agora, 7, true)) {
       for (const [userId, aparelhos] of porUsuario.entries()) {
+        const claim = await reivindicarDisparo(supabase, userId, `morning-${agora.dataISO}`);
+        if (claim === 'duplicate') {
+          ignoradosDuplicados += 1;
+          continue;
+        }
+        if (claim === 'unavailable' && !janelaResumoAtiva(agora, 7, false)) continue;
+
         const [tarefasRes, contasRes, agendaHojeRes] = await Promise.all([
           supabase
             .from('inbox_tasks')
@@ -161,9 +244,16 @@ export default async function handler(req, res) {
       }
     }
 
-    // 3. Fechamento Noturno (18h)
-    if (agora.hora === 18 && janelaResumo) {
+    // 3. Fechamento Noturno (18h Fortaleza — janela de 45 min protegida por cron_dispatches)
+    if (janelaResumoAtiva(agora, 18, true)) {
       for (const [userId, aparelhos] of porUsuario.entries()) {
+        const claim = await reivindicarDisparo(supabase, userId, `evening-${agora.dataISO}`);
+        if (claim === 'duplicate') {
+          ignoradosDuplicados += 1;
+          continue;
+        }
+        if (claim === 'unavailable' && !janelaResumoAtiva(agora, 18, false)) continue;
+
         const { data: contasHoje } = await supabase
           .from('transactions')
           .select('amount')
@@ -189,54 +279,54 @@ export default async function handler(req, res) {
       }
     }
 
-    // 4. Verificação de Eventos nos próximos 30 minutos (trata virada de meia-noite)
-    const mesmoDia = em30Min.dataISO === agora.dataISO;
-    let eventosProximos = [];
+    // 4. Verificação de Eventos nos próximos 30 minutos (com deduplicação via notified_at)
+    let suportaNotifiedAt = true;
+    let { data: eventosProximos, error: eventosErr } = await buscarEventosProximos(supabase, agora, em30Min, true);
 
-    if (mesmoDia) {
-      const { data } = await supabase
-        .from('agenda_items')
-        .select('*')
-        .eq('date', agora.dataISO)
-        .gte('time', agora.hhmm)
-        .lte('time', em30Min.hhmm)
-        .eq('is_completed', false);
-      eventosProximos = data || [];
-    } else {
-      const [hojeFim, amanhaInicio] = await Promise.all([
-        supabase
-          .from('agenda_items')
-          .select('*')
-          .eq('date', agora.dataISO)
-          .gte('time', agora.hhmm)
-          .eq('is_completed', false),
-        supabase
-          .from('agenda_items')
-          .select('*')
-          .eq('date', em30Min.dataISO)
-          .lte('time', em30Min.hhmm)
-          .eq('is_completed', false)
-      ]);
-      eventosProximos = [...(hojeFim.data || []), ...(amanhaInicio.data || [])];
+    if (eventosErr && isMissingSchemaError(eventosErr)) {
+      suportaNotifiedAt = false;
+      console.warn('[Bastian Cron] Coluna agenda_items.notified_at ausente; rodando sem marcação persistente.');
+      ({ data: eventosProximos, error: eventosErr } = await buscarEventosProximos(supabase, agora, em30Min, false));
     }
+    if (eventosErr) throw eventosErr;
 
+    const eventosNotificadosIds = [];
     for (const evento of eventosProximos) {
       const aparelhosDoUsuario = porUsuario.get(evento.user_id) || [];
       if (aparelhosDoUsuario.length === 0) continue;
 
-      await dispararParaAparelhos(aparelhosDoUsuario, {
+      const entregues = await dispararParaAparelhos(aparelhosDoUsuario, {
         titulo: 'Compromisso Iminente',
         corpo: `${evento.title} começará às ${String(evento.time || '').substring(0, 5)}.`,
         tag: `evento-${evento.id}`,
         url: '/agenda'
       });
+
+      if (entregues > 0 && suportaNotifiedAt) {
+        eventosNotificadosIds.push(evento.id);
+      }
+    }
+
+    if (eventosNotificadosIds.length > 0) {
+      await supabase
+        .from('agenda_items')
+        .update({ notified_at: new Date().toISOString() })
+        .in('id', eventosNotificadosIds);
+    }
+
+    // 5. Limpeza oportunista de registros antigos de cron_dispatches (> 7 dias)
+    if (agora.hora === 3 && agora.minuto < 15) {
+      const seteDiasAtras = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+      await supabase.from('cron_dispatches').delete().lt('dispatched_at', seteDiasAtras);
     }
 
     return res.status(200).json({
       status: 'Ronda de Notificações concluída.',
       horarioFortaleza: `${agora.dataISO} ${agora.hhmm}`,
       enviados,
-      removidos
+      removidos,
+      ignoradosDuplicados,
+      deduplicacaoAtiva: suportaNotifiedAt
     });
   } catch (error) {
     console.error('[Bastian Cron] Erro geral:', error);
