@@ -301,7 +301,24 @@ export default function CommandPalette() {
         className="w-full max-w-xl bg-slate-900/95 border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden"
       >
         {/* Campo de busca / comando */}
-        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-slate-800">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (parsedCommand) {
+              executarComandoTexto(parsedCommand);
+            } else if (quickActions[0]) {
+              quickActions[0].run();
+            } else if (query.trim()) {
+              executarComandoTexto({
+                kind: 'tool',
+                toolName: 'pesquisar_internet',
+                args: { consulta: query.trim(), profundidade: 'rapida' },
+                label: `Pesquisar na web: "${query.trim()}"`
+              });
+            }
+          }}
+          className="flex items-center gap-2.5 px-4 py-3.5 border-b border-slate-800"
+        >
           {isRunning ? (
             <Loader2 className="w-5 h-5 text-cyan-400 animate-spin shrink-0" />
           ) : (
@@ -310,6 +327,7 @@ export default function CommandPalette() {
           <input
             ref={inputRef}
             type="text"
+            enterKeyHint="send"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
@@ -317,15 +335,24 @@ export default function CommandPalette() {
             placeholder='Digite um comando (ex: "despesa 45 almoço", "tarefa...", "buscar dólar")...'
             className="w-full bg-transparent text-sm sm:text-base text-slate-100 placeholder:text-slate-500 focus:outline-none"
           />
+          {query.trim() && (
+            <button
+              type="submit"
+              disabled={isRunning}
+              className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-xs font-semibold shrink-0 disabled:opacity-50 transition-colors"
+            >
+              Enviar
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setIsOpen(false)}
             aria-label="Fechar"
-            className="p-1 text-slate-500 hover:text-slate-200 rounded-lg transition-colors"
+            className="p-1 text-slate-500 hover:text-slate-200 rounded-lg transition-colors shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
-        </div>
+        </form>
 
         {/* Resultado inline (pesquisa / resumo / erro) */}
         {resultFeedback && (

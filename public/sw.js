@@ -1,4 +1,102 @@
 // public/sw.js
+const SHELL_CACHE = 'bastian-shell-v1';
+const ASSETS_CACHE = 'bastian-assets-v1';
+const PRECACHE_URLS = [
+  '/',
+  '/index.html',
+  '/manifest.json',
+  '/favicon.svg',
+  '/icon-192x192.png',
+  '/icon-512x512.png'
+];
+
+// =====================================================================
+// 1. INSTALAÇÃO E ATIVAÇÃO (PWA Offline Shell)
+// =====================================================================
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(SHELL_CACHE)
+      .then((cache) => cache.addAll(PRECACHE_URLS))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  const validCaches = new Set([SHELL_CACHE, ASSETS_CACHE]);
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => !validCaches.has(k)).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+// =====================================================================
+// 2. ESTRATÉGIA DE CACHE OFFLINE (somente mesma origem + GET)
+// =====================================================================
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  // Nunca intercepta APIs externas (Supabase, Gemini, cotações) nem /api/*
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+
+  // Navegação SPA: Network-First com fallback para /index.html em modo offline
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(SHELL_CACHE).then((cache) => cache.put('/index.html', copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match('/index.html'))
+    );
+    return;
+  }
+
+  // Bundles com hash em /assets/: Cache-First (imutáveis entre deploys)
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        if (cached) return cached;
+        return fetch(request).then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(ASSETS_CACHE).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        });
+      })
+    );
+    return;
+  }
+
+  // Demais arquivos estáticos da mesma origem (ícones, manifest): Stale-While-Revalidate
+  event.respondWith(
+    caches.match(request).then((cached) => {
+      const networkFetch = fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => cached);
+
+      return cached || networkFetch;
+    })
+  );
+});
+
+// =====================================================================
+// 3. WEB PUSH NOTIFICATIONS
+// =====================================================================
 self.addEventListener('push', function (event) {
   let data = {};
 
