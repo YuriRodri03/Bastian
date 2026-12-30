@@ -9,6 +9,8 @@ import { useFitnessStore } from './useFitnessStore';
 import { useChatStore } from './useChatStore';
 import { useStageStore } from './useStageStore';
 import { usePomodoroStore } from './usePomodoroStore';
+import { useMemoryStore } from './useMemoryStore';
+import { useUiStore } from './useUiStore';
 
 let authSubscription = null;
 
@@ -19,6 +21,8 @@ const resetAllUserStores = () => {
   useKanbanStore.getState().reset?.();
   useFitnessStore.getState().reset?.();
   useChatStore.getState().reset?.();
+  useMemoryStore.getState().reset?.();
+  useUiStore.getState().reset?.();
   useStageStore.getState().closeStage?.();
   usePomodoroStore.getState().resetTimer?.();
 };

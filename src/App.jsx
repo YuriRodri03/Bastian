@@ -1,6 +1,6 @@
 // src/App.jsx
 import React, { Component, Suspense, lazy, useEffect, useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { Toaster, toast } from 'react-hot-toast';
 import { WifiOff } from 'lucide-react';
 
@@ -13,6 +13,8 @@ import { useKanbanStore } from './store/useKanbanStore';
 import { useFitnessStore } from './store/useFitnessStore';
 import { useChatStore } from './store/useChatStore';
 import { useStageStore } from './store/useStageStore';
+import { useMemoryStore } from './store/useMemoryStore';
+import { useUiStore } from './store/useUiStore';
 
 // IMPORT DOS SERVIÇOS (PUSH + REALTIME)
 import { sincronizarPushSeJaPermitido } from './services/pushService';
@@ -30,6 +32,7 @@ const Financeiro = lazy(() => import('./pages/Financeiro'));
 const Agenda = lazy(() => import('./pages/Agenda'));
 const Treino = lazy(() => import('./pages/Treino'));
 const BastianStage = lazy(() => import('./components/BastianStage'));
+const MemoryModal = lazy(() => import('./components/MemoryModal'));
 
 // =====================================================================
 // 1. REGISTRO DO SERVICE WORKER (Bastian Notifier + Offline PWA)
@@ -95,9 +98,27 @@ function PageLoader() {
   );
 }
 
+function SystemNavigationBridge() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const onNavigate = (event) => {
+      const path = event?.detail?.path;
+      if (typeof path === 'string' && path.startsWith('/')) {
+        navigate(path);
+      }
+    };
+    window.addEventListener('bastian:navigate', onNavigate);
+    return () => window.removeEventListener('bastian:navigate', onNavigate);
+  }, [navigate]);
+
+  return null;
+}
+
 function App() {
   const { user, initialize, isLoading } = useAuthStore();
   const isStageOpen = useStageStore((state) => state.isOpen);
+  const isMemoryModalOpen = useUiStore((state) => state.memoryModalOpen);
   const [isOffline, setIsOffline] = useState(
     () => typeof navigator !== 'undefined' && navigator.onLine === false
   );
@@ -108,6 +129,7 @@ function App() {
   const fetchKanbanTasks = useKanbanStore((state) => state.fetchKanbanTasks);
   const fetchHealthLogs = useFitnessStore((state) => state.fetchHealthLogs);
   const fetchMemoria = useChatStore((state) => state.fetchMemoria);
+  const fetchMemories = useMemoryStore((state) => state.fetchMemories);
 
   // Monitor de conectividade (PWA offline/online)
   useEffect(() => {
@@ -121,6 +143,7 @@ function App() {
         fetchInboxTasks?.();
         fetchKanbanTasks?.();
         fetchHealthLogs?.();
+        fetchMemories?.();
       }
     };
 
@@ -130,7 +153,7 @@ function App() {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
     };
-  }, [fetchAgendaItems, fetchTransactions, fetchInboxTasks, fetchKanbanTasks, fetchHealthLogs]);
+  }, [fetchAgendaItems, fetchTransactions, fetchInboxTasks, fetchKanbanTasks, fetchHealthLogs, fetchMemories]);
 
   // MOTOR 1: INICIALIZAÇÃO DE AUTENTICAÇÃO (com vigia único dentro do useAuthStore)
   useEffect(() => {
@@ -147,6 +170,7 @@ function App() {
     fetchKanbanTasks?.();
     fetchHealthLogs?.();
     fetchMemoria?.();
+    fetchMemories?.();
 
     // Renova a inscrição push sem disparar popup automático bloqueado pelo navegador
     sincronizarPushSeJaPermitido();
@@ -154,7 +178,7 @@ function App() {
     // Mantém celular e PC sincronizados em tempo real via Supabase Realtime
     const stopRealtime = iniciarRealtimeSync(user.id);
     return () => stopRealtime();
-  }, [user, fetchAgendaItems, fetchTransactions, fetchInboxTasks, fetchKanbanTasks, fetchHealthLogs, fetchMemoria]);
+  }, [user, fetchAgendaItems, fetchTransactions, fetchInboxTasks, fetchKanbanTasks, fetchHealthLogs, fetchMemoria, fetchMemories]);
 
   if (isLoading) {
     return (
@@ -193,6 +217,7 @@ function App() {
 
   return (
     <BrowserRouter>
+      <SystemNavigationBridge />
       <Toaster
         position="bottom-right"
         toastOptions={{
@@ -231,10 +256,15 @@ function App() {
         </AppErrorBoundary>
       </main>
 
-      {/* Camada visual dinâmica (carregada sob demanda) + comandos por texto (Ctrl+K) e voz */}
+      {/* Camada visual dinâmica + memórias (carregadas sob demanda) + texto (Ctrl+K) e voz */}
       {isStageOpen && (
         <Suspense fallback={null}>
           <BastianStage />
+        </Suspense>
+      )}
+      {isMemoryModalOpen && (
+        <Suspense fallback={null}>
+          <MemoryModal />
         </Suspense>
       )}
       <CommandPalette />

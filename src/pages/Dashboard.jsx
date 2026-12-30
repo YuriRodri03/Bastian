@@ -4,6 +4,7 @@ import { useFitnessStore } from '../store/useFitnessStore';
 import { useAgendaStore } from '../store/useAgendaStore'; 
 import { useInboxStore } from '../store/useInboxStore';
 import { useKanbanStore } from '../store/useKanbanStore';
+import { useUiStore } from '../store/useUiStore';
 import { useFinanceMetrics } from '../hooks/useFinanceMetrics';
 import { normalizeDateISO } from '../utils/financeUtils';
 import { 
@@ -75,7 +76,8 @@ export default function Dashboard() {
   
   // ESTADOS DE VISÃO E INTERAÇÃO RÁPIDA
   const [isProjected, setIsProjected] = useState(false);
-  const [hideValues, setHideValues] = useState(false);
+  const hideValues = useUiStore((s) => s.privacyMode);
+  const setHideValues = useUiStore((s) => s.setPrivacyMode);
   const [quickTaskTitle, setQuickTaskTitle] = useState('');
 
   useEffect(() => {

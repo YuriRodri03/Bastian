@@ -200,7 +200,89 @@ export const parseTextCommand = (rawInput = '') => {
     };
   }
 
-  // 8. Busca na web via Bastian (Gemini grounding + Stage visual)
+  // 8. Memória de longo prazo (memorizar / esquecer / abrir memórias)
+  if (['memorizar', 'memorize', 'grava', 'gravar'].includes(head) && rest) {
+    return {
+      kind: 'tool',
+      toolName: 'memorizar_fato',
+      args: { fato: rest, categoria: 'geral' },
+      label: `Memorizar: "${rest}"`
+    };
+  }
+
+  if (['esquecer', 'esqueca'].includes(head) && rest) {
+    return {
+      kind: 'tool',
+      toolName: 'esquecer_fato',
+      args: { termo_ou_id: rest },
+      label: `Esquecer memória: "${rest}"`
+    };
+  }
+
+  if (['memorias', 'memoria'].includes(head) && !rest) {
+    return {
+      kind: 'tool',
+      toolName: 'controlar_sistema',
+      args: { acao: 'abrir_memorias' },
+      label: 'Abrir painel de memórias do Bastian'
+    };
+  }
+
+  // 9. Controle do Pomodoro por texto
+  if (['foco', 'pomodoro'].includes(head)) {
+    const restNorm = norm(rest);
+    if (['pausar', 'parar', 'pause', 'stop'].includes(restNorm)) {
+      return {
+        kind: 'tool',
+        toolName: 'controlar_sistema',
+        args: { acao: 'pomodoro_pausar' },
+        label: 'Pausar timer Pomodoro'
+      };
+    }
+    if (['resetar', 'reiniciar', 'reset'].includes(restNorm)) {
+      return {
+        kind: 'tool',
+        toolName: 'controlar_sistema',
+        args: { acao: 'pomodoro_resetar' },
+        label: 'Resetar timer Pomodoro'
+      };
+    }
+    const minutos = rest ? Math.round(parseValor(rest)) : 0;
+    return {
+      kind: 'tool',
+      toolName: 'controlar_sistema',
+      args: {
+        acao: 'pomodoro_iniciar',
+        modo: 'foco',
+        ...(minutos > 0 ? { minutos } : {})
+      },
+      label: minutos > 0 ? `Iniciar foco de ${minutos} min` : 'Iniciar timer Pomodoro'
+    };
+  }
+
+  // 10. Modo privacidade (ocultar/mostrar valores financeiros)
+  if (['privacidade', 'ocultar', 'esconder', 'mostrar'].includes(head)) {
+    const restNorm = norm(rest);
+    let ativar;
+    if (head === 'ocultar' || head === 'esconder' || ['on', 'ativar', 'sim', 'ligar'].includes(restNorm)) {
+      ativar = true;
+    } else if (head === 'mostrar' || ['off', 'desativar', 'nao', 'desligar'].includes(restNorm)) {
+      ativar = false;
+    }
+    return {
+      kind: 'tool',
+      toolName: 'controlar_sistema',
+      args: { acao: 'modo_privacidade', ...(typeof ativar === 'boolean' ? { ativar } : {}) },
+      label:
+        ativar === true
+          ? 'Ativar modo privacidade (ocultar valores)'
+          : ativar === false
+          ? 'Desativar modo privacidade (mostrar valores)'
+          : 'Alternar modo privacidade'
+    };
+  }
+
+  // 11. Busca na web via Bastian (Gemini grounding + Stage visual)
   if (['buscar', 'pesquisar', 'web', 'clima', 'dolar', 'selic', 'noticias'].includes(head)) {
     const consulta = ['buscar', 'pesquisar', 'web'].includes(head) ? rest : input;
     if (consulta) {
