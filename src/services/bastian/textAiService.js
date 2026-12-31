@@ -64,16 +64,30 @@ const tentarFallbackLocal = async (userText, onToolStatus) => {
 };
 
 /**
- * Converte o histórico simples de UI ({ role: 'user'|'assistant', text }) para o formato Gemini `contents`.
+ * Converte o histórico simples de UI ({ role: 'user'|'assistant', text, status? }) para o formato Gemini `contents`.
+ * Ignora avisos de erro do sistema para não poluir turnos futuros e garante alternância válida de papéis.
  */
-export const buildGeminiHistory = (messages = []) =>
-  (messages || [])
-    .filter((m) => m && typeof m.text === 'string' && m.text.trim())
-    .slice(-14)
-    .map((m) => ({
-      role: m.role === 'user' ? 'user' : 'model',
-      parts: [{ text: m.text }]
-    }));
+export const buildGeminiHistory = (messages = []) => {
+  const valid = (messages || [])
+    .filter((m) => {
+      if (!m || typeof m.text !== 'string' || !m.text.trim()) return false;
+      if (m.role !== 'user' && m.status && m.status !== 'sucesso') return false;
+      return true;
+    })
+    .slice(-14);
+
+  const normalized = [];
+  for (const m of valid) {
+    const role = m.role === 'user' ? 'user' : 'model';
+    if (normalized.length === 0 && role !== 'user') continue;
+    if (normalized.length > 0 && normalized[normalized.length - 1].role === role) {
+      normalized[normalized.length - 1].parts.push({ text: m.text });
+    } else {
+      normalized.push({ role, parts: [{ text: m.text }] });
+    }
+  }
+  return normalized;
+};
 
 const DEFAULT_IMAGE_PROMPT =
   'Analise esta imagem. Se for comprovante PIX, nota fiscal, recibo ou boleto, extraia os dados (valor, descrição, data, categoria e status) e registre no Financeiro usando registrar_dado. Caso contrário, explique e me ajude de forma executiva.';
@@ -122,7 +136,17 @@ export const enviarMensagemTextoBastian = async (
   }
   userParts.push({ text: textoLimpo || DEFAULT_IMAGE_PROMPT });
 
-  const contents = [...buildGeminiHistory(history), { role: 'user', parts: userParts }];
+  const priorHistory = buildGeminiHistory(history);
+  // Evita dois turnos 'user' consecutivos caso a última resposta da IA tenha falhado e sido filtrada
+  const contents = [...priorHistory];
+  if (contents.length > 0 && contents[contents.length - 1].role === 'user') {
+    contents[contents.length - 1] = {
+      role: 'user',
+      parts: [...contents[contents.length - 1].parts, ...userParts]
+    };
+  } else {
+    contents.push({ role: 'user', parts: userParts });
+  }
   const executedTools = [];
 
   try {
@@ -153,7 +177,7 @@ export const enviarMensagemTextoBastian = async (
         };
       }
 
-      // Registra o turno do modelo (com as chamadas de ferramenta) antes de enviar as respostas
+      // Registra o turno do modelo (com as chamadas de ferramenta e thoughtSignature intactos) antes das respostas
       if (resposta.modelContent) {
         contents.push(resposta.modelContent);
       } else {
@@ -191,12 +215,14 @@ export const enviarMensagemTextoBastian = async (
           summary: lastLabel || call.name
         });
 
-        responseParts.push({
-          functionResponse: {
-            name: call.name,
-            response: safeObj
-          }
-        });
+        const functionResponse = {
+          name: call.name,
+          response: safeObj
+        };
+        if (call.rawId) {
+          functionResponse.id = call.rawId;
+        }
+        responseParts.push({ functionResponse });
       }
 
       contents.push({ role: 'user', parts: responseParts });
