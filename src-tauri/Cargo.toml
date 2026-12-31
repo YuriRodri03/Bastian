@@ -1,6 +1,6 @@
 [package]
 name = "bastian-desktop"
-version = "1.1.0"
+version = "1.2.0"
 description = "Bastian OS — Assistente Pessoal Desktop (Tauri v2)"
 authors = ["Yuri Rodrigues"]
 edition = "2021"

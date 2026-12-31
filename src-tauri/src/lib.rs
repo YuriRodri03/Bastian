@@ -8,12 +8,20 @@ use base64::Engine as _;
 use serde::Serialize;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WindowEvent};
+use tauri::{
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Position, Size, State,
+    WebviewWindow, WindowEvent,
+};
 use tauri_plugin_autostart::ManagerExt as AutostartExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
+
+const MINI_COMPACT_W: f64 = 344.0;
+const MINI_COMPACT_H: f64 = 124.0;
+const MINI_EXPANDED_W: f64 = 460.0;
+const MINI_EXPANDED_H: f64 = 470.0;
 
 const ALLOWED_LOCAL_APPS: &[&str] = &[
     "vscode",
@@ -45,8 +53,9 @@ extern "system" {
 
 struct DesktopState {
     active_shortcut: Mutex<String>,
-    quickbar_pinned: AtomicBool,
-    capturing_screen: AtomicBool,
+    last_pomodoro_json: Mutex<String>,
+    main_was_minimized: AtomicBool,
+    mini_positioned: AtomicBool,
 }
 
 #[derive(Serialize)]
@@ -64,7 +73,6 @@ struct DesktopInfo {
     hud_shortcut: String,
     always_on_top: bool,
     autostart_enabled: bool,
-    quickbar_pinned: bool,
     allowed_apps: Vec<String>,
 }
 
@@ -94,15 +102,66 @@ fn ensure_trusted_origin(window: &WebviewWindow) -> Result<(), String> {
     if is_prod || is_local {
         Ok(())
     } else {
-        Err(format!("Origem não autorizada para comandos nativos: {scheme}://{host}"))
+        Err(format!(
+            "Origem não autorizada para comandos nativos: {scheme}://{host}"
+        ))
+    }
+}
+
+/// Posiciona a Mini-Janela no canto inferior direito do monitor principal,
+/// acima da barra de tarefas do Windows, respeitando escala DPI.
+fn anchor_mini_bottom_right(mini: &WebviewWindow, width: f64, height: f64) {
+    if let Ok(Some(monitor)) = mini.primary_monitor() {
+        let scale = monitor.scale_factor();
+        let mon_size = monitor.size().to_logical::<f64>(scale);
+        let mon_pos = monitor.position().to_logical::<f64>(scale);
+        let x = mon_pos.x + (mon_size.width - width - 20.0).max(16.0);
+        let y = mon_pos.y + (mon_size.height - height - 68.0).max(16.0);
+        let _ = mini.set_position(Position::Logical(LogicalPosition::new(x, y)));
+    }
+}
+
+fn show_mini_window_internal(app: &AppHandle, expanded: bool, action: Option<&str>) {
+    if let Some(mini) = app.get_webview_window("mini") {
+        let state = app.state::<DesktopState>();
+        let (w, h) = if expanded {
+            (MINI_EXPANDED_W, MINI_EXPANDED_H)
+        } else {
+            (MINI_COMPACT_W, MINI_COMPACT_H)
+        };
+        let _ = mini.set_size(Size::Logical(LogicalSize::new(w, h)));
+
+        if expanded || !state.mini_positioned.swap(true, Ordering::Relaxed) {
+            anchor_mini_bottom_right(&mini, w, h);
+        }
+
+        let _ = mini.set_always_on_top(true);
+        let _ = mini.show();
+        if expanded {
+            let _ = mini.set_focus();
+        }
+        if let Some(act) = action {
+            let _ = mini.emit("bastian:mini-action", act);
+        } else if expanded {
+            let _ = mini.emit("bastian:mini-action", "expand");
+        } else {
+            let _ = mini.emit("bastian:mini-action", "compact");
+        }
+    }
+}
+
+fn hide_mini_window_internal(app: &AppHandle) {
+    if let Some(mini) = app.get_webview_window("mini") {
+        let _ = mini.hide();
     }
 }
 
 fn show_and_focus_main(app: &AppHandle) {
-    if let Some(qb) = app.get_webview_window("quickbar") {
-        let _ = qb.hide();
-    }
+    hide_mini_window_internal(app);
     if let Some(window) = app.get_webview_window("main") {
+        app.state::<DesktopState>()
+            .main_was_minimized
+            .store(false, Ordering::Relaxed);
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -113,38 +172,23 @@ fn toggle_main_visibility(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let is_visible = window.is_visible().unwrap_or(false);
         let is_minimized = window.is_minimized().unwrap_or(false);
-        // Corrige o bug de foco roubado pela bandeja do Windows:
-        // se a janela já está visível e não minimizada, oculta imediatamente.
         if is_visible && !is_minimized {
-            let _ = window.hide();
+            let _ = window.minimize();
         } else {
-            let _ = window.unminimize();
-            let _ = window.show();
-            let _ = window.set_focus();
+            show_and_focus_main(app);
             let _ = window.emit("bastian:desktop-action", "summon");
         }
     }
 }
 
-fn show_quickbar(app: &AppHandle, action: Option<&str>) {
-    if let Some(qb) = app.get_webview_window("quickbar") {
-        let _ = qb.center();
-        let _ = qb.show();
-        let _ = qb.set_focus();
-        let payload = action.unwrap_or("focus");
-        let _ = qb.emit("bastian:quickbar-action", payload);
-    } else {
-        show_and_focus_main(app);
-    }
-}
-
-fn toggle_quickbar(app: &AppHandle) {
-    if let Some(qb) = app.get_webview_window("quickbar") {
-        let is_visible = qb.is_visible().unwrap_or(false);
-        if is_visible {
-            let _ = qb.hide();
+fn toggle_mini_expanded(app: &AppHandle) {
+    if let Some(mini) = app.get_webview_window("mini") {
+        let is_visible = mini.is_visible().unwrap_or(false);
+        let is_focused = mini.is_focused().unwrap_or(false);
+        if is_visible && is_focused {
+            let _ = mini.hide();
         } else {
-            show_quickbar(app, Some("focus"));
+            show_mini_window_internal(app, true, Some("expand"));
         }
     } else {
         toggle_main_visibility(app);
@@ -174,7 +218,6 @@ fn get_desktop_info(
 
     let always_on_top = window.is_always_on_top().unwrap_or(false);
     let autostart_enabled = app.autolaunch().is_enabled().unwrap_or(false);
-    let quickbar_pinned = state.quickbar_pinned.load(Ordering::Relaxed);
 
     Ok(DesktopInfo {
         is_desktop: true,
@@ -189,22 +232,23 @@ fn get_desktop_info(
         hud_shortcut: "Ctrl+Alt+H".to_string(),
         always_on_top,
         autostart_enabled,
-        quickbar_pinned,
         allowed_apps: ALLOWED_LOCAL_APPS.iter().map(|s| s.to_string()).collect(),
     })
 }
 
 #[tauri::command]
-fn minimize_window(window: WebviewWindow) -> Result<(), String> {
+fn minimize_window(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     ensure_trusted_origin(&window)?;
-    if window.label() == "quickbar" {
+    if window.label() == "mini" {
         return window
             .hide()
-            .map_err(|e| format!("Falha ao ocultar barra rápida: {e}"));
+            .map_err(|e| format!("Falha ao ocultar mini-janela: {e}"));
     }
     window
         .minimize()
-        .map_err(|e| format!("Falha ao minimizar janela: {e}"))
+        .map_err(|e| format!("Falha ao minimizar janela: {e}"))?;
+    show_mini_window_internal(&app, false, None);
+    Ok(())
 }
 
 #[tauri::command]
@@ -215,30 +259,83 @@ fn show_main_window(app: AppHandle, window: WebviewWindow) -> Result<(), String>
 }
 
 #[tauri::command]
-fn hide_quickbar(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+fn hide_mini_window(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     ensure_trusted_origin(&window)?;
-    if let Some(qb) = app.get_webview_window("quickbar") {
-        let _ = qb.hide();
+    hide_mini_window_internal(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn show_mini_window(
+    app: AppHandle,
+    window: WebviewWindow,
+    expanded: Option<bool>,
+    action: Option<String>,
+) -> Result<(), String> {
+    ensure_trusted_origin(&window)?;
+    show_mini_window_internal(&app, expanded.unwrap_or(false), action.as_deref());
+    Ok(())
+}
+
+#[tauri::command]
+fn set_mini_size(
+    app: AppHandle,
+    window: WebviewWindow,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    ensure_trusted_origin(&window)?;
+    if let Some(mini) = app.get_webview_window("mini") {
+        let clamped_w = width.clamp(280.0, 620.0);
+        let clamped_h = height.clamp(96.0, 560.0);
+        let _ = mini.set_size(Size::Logical(LogicalSize::new(clamped_w, clamped_h)));
+        anchor_mini_bottom_right(&mini, clamped_w, clamped_h);
     }
     Ok(())
 }
 
 #[tauri::command]
-fn open_quickbar(app: AppHandle, window: WebviewWindow, action: Option<String>) -> Result<(), String> {
+fn sync_pomodoro_state(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, DesktopState>,
+    payload: String,
+) -> Result<(), String> {
     ensure_trusted_origin(&window)?;
-    show_quickbar(&app, action.as_deref());
+    if let Ok(mut guard) = state.last_pomodoro_json.lock() {
+        *guard = payload.clone();
+    }
+    if let Some(mini) = app.get_webview_window("mini") {
+        let _ = mini.emit("bastian:pomodoro-state", payload);
+    }
     Ok(())
 }
 
 #[tauri::command]
-fn set_quickbar_pinned(
+fn get_pomodoro_state(
     window: WebviewWindow,
     state: State<'_, DesktopState>,
-    pinned: bool,
-) -> Result<bool, String> {
+) -> Result<String, String> {
     ensure_trusted_origin(&window)?;
-    state.quickbar_pinned.store(pinned, Ordering::Relaxed);
-    Ok(pinned)
+    let json = state
+        .last_pomodoro_json
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    Ok(json)
+}
+
+#[tauri::command]
+fn send_pomodoro_control(
+    app: AppHandle,
+    window: WebviewWindow,
+    action: String,
+) -> Result<(), String> {
+    ensure_trusted_origin(&window)?;
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.emit("bastian:pomodoro-control", action);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -261,11 +358,15 @@ fn toggle_always_on_top(window: WebviewWindow) -> Result<bool, String> {
 }
 
 #[tauri::command]
-fn hide_to_tray(window: WebviewWindow) -> Result<(), String> {
+fn hide_to_tray(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     ensure_trusted_origin(&window)?;
     window
         .hide()
-        .map_err(|e| format!("Falha ao minimizar para a bandeja: {e}"))
+        .map_err(|e| format!("Falha ao ocultar na bandeja: {e}"))?;
+    if window.label() == "main" {
+        hide_mini_window_internal(&app);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -298,25 +399,19 @@ fn write_clipboard_text(app: AppHandle, window: WebviewWindow, text: String) -> 
 }
 
 #[tauri::command]
-fn capture_screen_snapshot(
-    app: AppHandle,
-    window: WebviewWindow,
-    state: State<'_, DesktopState>,
-) -> Result<ScreenSnapshot, String> {
+fn capture_screen_snapshot(app: AppHandle, window: WebviewWindow) -> Result<ScreenSnapshot, String> {
     ensure_trusted_origin(&window)?;
 
-    state.capturing_screen.store(true, Ordering::Relaxed);
-
-    let qb_was_visible = app
-        .get_webview_window("quickbar")
+    let mini_was_visible = app
+        .get_webview_window("mini")
         .and_then(|w| w.is_visible().ok())
         .unwrap_or(false);
 
-    if qb_was_visible {
-        if let Some(qb) = app.get_webview_window("quickbar") {
-            let _ = qb.hide();
+    if mini_was_visible {
+        if let Some(mini) = app.get_webview_window("mini") {
+            let _ = mini.hide();
         }
-        std::thread::sleep(Duration::from_millis(160));
+        std::thread::sleep(Duration::from_millis(150));
     }
 
     let capture_res = (|| -> Result<ScreenSnapshot, String> {
@@ -366,14 +461,13 @@ fn capture_screen_snapshot(
         })
     })();
 
-    if qb_was_visible {
-        if let Some(qb) = app.get_webview_window("quickbar") {
-            let _ = qb.show();
-            let _ = qb.set_focus();
+    if mini_was_visible {
+        if let Some(mini) = app.get_webview_window("mini") {
+            let _ = mini.show();
+            let _ = mini.set_focus();
         }
     }
 
-    state.capturing_screen.store(false, Ordering::Relaxed);
     capture_res
 }
 
@@ -405,7 +499,11 @@ fn control_pc_media(window: WebviewWindow, action: String) -> Result<String, Str
             "lock_screen" => unsafe {
                 let _ = LockWorkStation();
             },
-            _ => return Err(format!("Ação de mídia/sistema desconhecida: '{normalized}'.")),
+            _ => {
+                return Err(format!(
+                    "Ação de mídia/sistema desconhecida: '{normalized}'."
+                ))
+            }
         }
         Ok(normalized)
     }
@@ -440,7 +538,6 @@ fn open_local_app(app: AppHandle, window: WebviewWindow, app_key: String) -> Res
         ));
     }
 
-    // URI schemes seguros (funcionam nativamente sem abrir console nem interpolação de shell)
     let uri_opt = match normalized.as_str() {
         "vscode" => Some("vscode://"),
         "spotify" => Some("spotify:"),
@@ -462,7 +559,6 @@ fn open_local_app(app: AppHandle, window: WebviewWindow, app_key: String) -> Res
         return Ok(normalized);
     }
 
-    // Pastas seguras do perfil do usuário e executáveis da allowlist (sem cmd /C ou shell)
     #[cfg(target_os = "windows")]
     {
         if matches!(
@@ -525,50 +621,42 @@ fn open_local_app(app: AppHandle, window: WebviewWindow, app_key: String) -> Res
 }
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
-    let quickbar_item = MenuItem::with_id(app, "quickbar", "Barra Rápida (Alt+Espaço)", true, None::<&str>)?;
-    let screen_item = MenuItem::with_id(app, "screen", "Ver Minha Tela (Ctrl+Alt+S)", true, None::<&str>)?;
-    let clip_item = MenuItem::with_id(app, "clipboard", "Analisar Clipboard (Ctrl+Alt+C)", true, None::<&str>)?;
-    let voice_item = MenuItem::with_id(app, "voice", "Ativar Voz (Ctrl+Alt+V)", true, None::<&str>)?;
+    let mini_item = MenuItem::with_id(app, "mini", "Mini-Janela Flutuante", true, None::<&str>)?;
+    let ask_item = MenuItem::with_id(app, "ask", "Perguntar ao Bastian (Alt+Espaço)", true, None::<&str>)?;
+    let screen_item = MenuItem::with_id(app, "screen", "Ver Minha Tela", true, None::<&str>)?;
+    let clip_item = MenuItem::with_id(app, "clipboard", "Analisar o que Copiei (Ctrl+C)", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
-    let toggle_item = MenuItem::with_id(app, "toggle", "Abrir / Ocultar Painel Completo", true, None::<&str>)?;
+    let toggle_item = MenuItem::with_id(app, "toggle", "Abrir / Minimizar Bastian", true, None::<&str>)?;
     let hud_item = MenuItem::with_id(app, "hud", "Modo HUD (Tela Cheia)", true, None::<&str>)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    let manha_item = MenuItem::with_id(app, "protocol_manha", "Protocolo Manhã", true, None::<&str>)?;
-    let foco_item = MenuItem::with_id(app, "protocol_foco", "Protocolo Foco (25m)", true, None::<&str>)?;
-    let sep3 = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, "quit", "Sair do Bastian", true, None::<&str>)?;
 
     let menu = Menu::with_items(
         app,
         &[
-            &quickbar_item,
+            &mini_item,
+            &ask_item,
             &screen_item,
             &clip_item,
-            &voice_item,
             &sep1,
             &toggle_item,
             &hud_item,
             &sep2,
-            &manha_item,
-            &foco_item,
-            &sep3,
             &quit_item,
         ],
     )?;
 
     let mut builder = TrayIconBuilder::with_id("bastian-tray")
-        .tooltip("Bastian OS — Alt+Espaço para Barra Rápida")
+        .tooltip("Bastian OS — Clique para abrir ou minimizar")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "quickbar" => toggle_quickbar(app),
-            "screen" => show_quickbar(app, Some("screen")),
-            "clipboard" => show_quickbar(app, Some("clipboard")),
-            "voice" => trigger_main_action(app, "voice"),
+            "mini" => show_mini_window_internal(app, false, None),
+            "ask" => show_mini_window_internal(app, true, Some("expand")),
+            "screen" => show_mini_window_internal(app, true, Some("screen")),
+            "clipboard" => show_mini_window_internal(app, true, Some("clipboard")),
             "toggle" => toggle_main_visibility(app),
             "hud" => trigger_main_action(app, "hud"),
-            "protocol_manha" => trigger_main_action(app, "protocol:manha"),
-            "protocol_foco" => trigger_main_action(app, "protocol:foco"),
             "quit" => app.exit(0),
             _ => {}
         })
@@ -594,14 +682,13 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
 fn setup_global_shortcuts(app: &tauri::App) -> String {
     let gs = app.global_shortcut();
 
-    // Atalho principal: chama/oculta a Barra Rápida flutuante (Quick Bar) sobre qualquer app!
     let summon_candidates = ["Alt+Space", "Ctrl+Shift+Space"];
     let mut registered = "Ctrl+Shift+Space".to_string();
 
     for candidate in summon_candidates {
         let res = gs.on_shortcut(candidate, |app_handle, _shortcut, event| {
             if event.state() == ShortcutState::Pressed {
-                toggle_quickbar(app_handle);
+                toggle_mini_expanded(app_handle);
             }
         });
         if res.is_ok() {
@@ -610,38 +697,21 @@ fn setup_global_shortcuts(app: &tauri::App) -> String {
         }
     }
 
-    // Painel completo do Bastian
     let _ = gs.on_shortcut("Ctrl+Alt+B", |app_handle, _shortcut, event| {
         if event.state() == ShortcutState::Pressed {
             toggle_main_visibility(app_handle);
         }
     });
 
-    // Ler Clipboard e abrir Quick Bar pronto para analisar/traduzir/resumir
-    let _ = gs.on_shortcut("Ctrl+Alt+C", |app_handle, _shortcut, event| {
-        if event.state() == ShortcutState::Pressed {
-            show_quickbar(app_handle, Some("clipboard"));
-        }
-    });
-
-    // Ver minha tela: captura o monitor e abre Quick Bar pronto para ajudar
     let _ = gs.on_shortcut("Ctrl+Alt+S", |app_handle, _shortcut, event| {
         if event.state() == ShortcutState::Pressed {
-            show_quickbar(app_handle, Some("screen"));
+            show_mini_window_internal(app_handle, true, Some("screen"));
         }
     });
 
-    // Voz instantânea
-    let _ = gs.on_shortcut("Ctrl+Alt+V", |app_handle, _shortcut, event| {
+    let _ = gs.on_shortcut("Ctrl+Alt+C", |app_handle, _shortcut, event| {
         if event.state() == ShortcutState::Pressed {
-            trigger_main_action(app_handle, "voice");
-        }
-    });
-
-    // Modo HUD em tela cheia
-    let _ = gs.on_shortcut("Ctrl+Alt+H", |app_handle, _shortcut, event| {
-        if event.state() == ShortcutState::Pressed {
-            trigger_main_action(app_handle, "hud");
+            show_mini_window_internal(app_handle, true, Some("clipboard"));
         }
     });
 
@@ -666,8 +736,9 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(DesktopState {
             active_shortcut: Mutex::new("Alt+Space".to_string()),
-            quickbar_pinned: AtomicBool::new(false),
-            capturing_screen: AtomicBool::new(false),
+            last_pomodoro_json: Mutex::new(String::new()),
+            main_was_minimized: AtomicBool::new(false),
+            mini_positioned: AtomicBool::new(false),
         })
         .setup(move |app| {
             setup_tray(app)?;
@@ -684,30 +755,43 @@ pub fn run() {
 
             Ok(())
         })
-        .on_window_event(|window, event| match event {
-            // Fechar no "X" envia para a bandeja para manter Quick Bar e atalhos ativos 24/7
-            WindowEvent::CloseRequested { api, .. } => {
-                api.prevent_close();
-                let _ = window.hide();
-            }
-            // Quick Bar fecha automaticamente ao clicar fora (a menos que esteja pinada ou capturando tela)
-            WindowEvent::Focused(false) if window.label() == "quickbar" => {
-                let state = window.state::<DesktopState>();
-                if !state.quickbar_pinned.load(Ordering::Relaxed)
-                    && !state.capturing_screen.load(Ordering::Relaxed)
-                {
+        .on_window_event(|window, event| {
+            let label = window.label();
+            match event {
+                // Minimizar o Bastian faz a Mini-Janela aparecer automaticamente no canto da tela!
+                // Restaurar o Bastian oculta a Mini-Janela automaticamente.
+                WindowEvent::Resized(_) if label == "main" => {
+                    let is_min = window.is_minimized().unwrap_or(false);
+                    let app = window.app_handle();
+                    let state = app.state::<DesktopState>();
+                    let was_min = state.main_was_minimized.swap(is_min, Ordering::Relaxed);
+                    if is_min && !was_min {
+                        show_mini_window_internal(app, false, None);
+                    } else if !is_min && was_min {
+                        hide_mini_window_internal(app);
+                    }
+                }
+                // Clicar no "X" do Bastian principal recolhe para a Mini-Janela (ou bandeja)
+                WindowEvent::CloseRequested { api, .. } if label == "main" => {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    show_mini_window_internal(window.app_handle(), false, None);
+                }
+                // Clicar no "X" da Mini-Janela apenas a oculta (Bastian segue vivo na bandeja)
+                WindowEvent::CloseRequested { api, .. } if label == "mini" => {
+                    api.prevent_close();
                     let _ = window.hide();
                 }
+                _ => {}
             }
-            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             get_desktop_info,
             minimize_window,
             show_main_window,
-            hide_quickbar,
-            open_quickbar,
-            set_quickbar_pinned,
+            hide_mini_window,
+            show_mini_window,
+            set_mini_size,
             set_always_on_top,
             toggle_always_on_top,
             hide_to_tray,
@@ -717,7 +801,10 @@ pub fn run() {
             capture_screen_snapshot,
             control_pc_media,
             open_external_url,
-            open_local_app
+            open_local_app,
+            sync_pomodoro_state,
+            get_pomodoro_state,
+            send_pomodoro_control
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao iniciar o Bastian Desktop");

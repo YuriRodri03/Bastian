@@ -85,15 +85,18 @@ export const isDesktopApp = () => {
   return Boolean(tauri?.core?.invoke);
 };
 
-export const isQuickBarMode = () => {
+export const isMiniWindowMode = () => {
   if (typeof window === 'undefined') return false;
   try {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('mode') === 'quickbar';
+    const mode = new URLSearchParams(window.location.search).get('mode');
+    return mode === 'mini' || mode === 'quickbar';
   } catch {
     return false;
   }
 };
+
+// Alias de compatibilidade
+export const isQuickBarMode = isMiniWindowMode;
 
 const normalizeQuery = (input = '') =>
   String(input || '')
@@ -151,7 +154,6 @@ export const getDesktopInfo = async () => {
       hudShortcut: null,
       alwaysOnTop: false,
       autostartEnabled: false,
-      quickbarPinned: false,
       allowedApps: Object.keys(LOCAL_APP_ALIASES)
     };
   }
@@ -162,13 +164,42 @@ export const minimizeDesktopWindow = async () => invokeTauri('minimize_window');
 
 export const showMainDesktopWindow = async () => invokeTauri('show_main_window');
 
-export const hideQuickBar = async () => invokeTauri('hide_quickbar');
+export const showMiniWindow = async (expanded = false, action = null) =>
+  invokeTauri('show_mini_window', {
+    expanded: Boolean(expanded),
+    ...(action ? { action } : {})
+  });
 
-export const openQuickBar = async (action = null) =>
-  invokeTauri('open_quickbar', action ? { action } : {});
+export const hideMiniWindow = async () => invokeTauri('hide_mini_window');
 
-export const setQuickBarPinned = async (pinned) =>
-  invokeTauri('set_quickbar_pinned', { pinned: Boolean(pinned) });
+export const setMiniWindowSize = async (width, height) =>
+  invokeTauri('set_mini_size', { width: Number(width), height: Number(height) });
+
+// Aliases de compatibilidade
+export const openQuickBar = (action = 'expand') => showMiniWindow(true, action);
+export const hideQuickBar = () => hideMiniWindow();
+
+export const syncDesktopPomodoroState = async (state) => {
+  if (!isDesktopApp()) return;
+  try {
+    await invokeTauri('sync_pomodoro_state', { payload: JSON.stringify(state) });
+  } catch {
+    /* ignora se janela ainda inicializando */
+  }
+};
+
+export const getDesktopPomodoroState = async () => {
+  if (!isDesktopApp()) return null;
+  try {
+    const raw = await invokeTauri('get_pomodoro_state');
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+export const sendDesktopPomodoroControl = async (action) =>
+  invokeTauri('send_pomodoro_control', { action: String(action) });
 
 export const setDesktopAlwaysOnTop = async (enabled) =>
   invokeTauri('set_always_on_top', { enabled: Boolean(enabled) });
@@ -252,7 +283,7 @@ const subscribeTauriEvent = (eventName, onAction) => {
 
   tauri.event
     .listen(eventName, (event) => {
-      if (!disposed && event?.payload) {
+      if (!disposed && event?.payload !== undefined && event?.payload !== null) {
         onAction(String(event.payload));
       }
     })
@@ -275,5 +306,17 @@ const subscribeTauriEvent = (eventName, onAction) => {
 export const subscribeDesktopActions = (onAction) =>
   subscribeTauriEvent('bastian:desktop-action', onAction);
 
-export const subscribeQuickBarActions = (onAction) =>
-  subscribeTauriEvent('bastian:quickbar-action', onAction);
+export const subscribeMiniActions = (onAction) =>
+  subscribeTauriEvent('bastian:mini-action', onAction);
+
+export const subscribeDesktopPomodoroState = (onState) =>
+  subscribeTauriEvent('bastian:pomodoro-state', (raw) => {
+    try {
+      onState(JSON.parse(raw));
+    } catch {
+      /* payload inválido */
+    }
+  });
+
+export const subscribeDesktopPomodoroControl = (onControl) =>
+  subscribeTauriEvent('bastian:pomodoro-control', onControl);
