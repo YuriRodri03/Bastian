@@ -17,6 +17,7 @@ import { useChatStore } from '../store/useChatStore';
 import { useUiStore } from '../store/useUiStore';
 import { enviarMensagemTextoBastian } from '../services/bastian/textAiService';
 import { extractImageFromClipboard, fileToCompressedBase64 } from '../utils/imageUtils';
+import MarkdownMessage from './MarkdownMessage';
 
 const SUGESTOES_INICIAIS = [
   'Me dá o briefing do dia',
@@ -249,9 +250,9 @@ export default function BastianChatDrawer() {
               return (
                 <div key={msg.id} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
                   <div
-                    className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                    className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed break-words ${
                       isUser
-                        ? 'bg-gradient-to-br from-cyan-600 to-indigo-600 text-white rounded-br-sm shadow-md'
+                        ? 'whitespace-pre-wrap bg-gradient-to-br from-cyan-600 to-indigo-600 text-white rounded-br-sm shadow-md'
                         : isWarn
                           ? 'bg-amber-500/10 border border-amber-500/30 text-amber-100 rounded-bl-sm'
                           : 'bg-slate-950/85 border border-slate-800 text-slate-100 rounded-bl-sm'
@@ -269,7 +270,7 @@ export default function BastianChatDrawer() {
                         <AlertCircle className="w-3.5 h-3.5" /> Aviso do sistema
                       </div>
                     )}
-                    {msg.text}
+                    {isUser ? msg.text : <MarkdownMessage text={msg.text} />}
 
                     {Array.isArray(msg.executedTools) && msg.executedTools.length > 0 && (
                       <div className="mt-2 pt-2 border-t border-white/10 flex flex-wrap gap-1.5">
