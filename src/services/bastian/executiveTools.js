@@ -39,10 +39,14 @@ import { executeProtocol } from './protocolEngine';
 import { simularCompraParcelada, simularInvestimento } from './scenarioSimulator';
 import {
   isDesktopApp,
+  minimizeDesktopWindow,
   setDesktopAlwaysOnTop,
   toggleDesktopAlwaysOnTop,
   hideDesktopToTray,
-  openDesktopLocalApp
+  openDesktopLocalApp,
+  controlPcMedia,
+  readDesktopClipboard,
+  writeDesktopClipboard
 } from '../desktopBridge';
 
 const RESERVA_MINIMA = 300; // colchão mantido na sugestão de reserva
@@ -763,6 +767,17 @@ const controlarSistema = async (args, { exibirMensagem }) => {
       return { status: 'sucesso', acao: 'minimizado_bandeja' };
     }
 
+    case 'minimizar_janela': {
+      if (!isDesktopApp()) {
+        return {
+          status: 'erro',
+          mensagem: 'Minimizar janela está disponível apenas no Bastian Desktop (Windows).'
+        };
+      }
+      await minimizeDesktopWindow();
+      return { status: 'sucesso', acao: 'janela_minimizada' };
+    }
+
     default:
       throw new Error(`Ação de sistema desconhecida: "${args.acao}".`);
   }
@@ -1011,6 +1026,37 @@ const executarFerramentaInterna = async (name, args, ctx) => {
         acao: 'app_local_aberto',
         app: key,
         nome: label
+      };
+    }
+    case 'controlar_pc_midia': {
+      if (!isDesktopApp()) {
+        return {
+          status: 'erro',
+          mensagem: 'Controles de mídia e volume do PC exigem o app Bastian Desktop (Windows).'
+        };
+      }
+      const { action, label } = await controlPcMedia(args?.acao);
+      ctx.exibirMensagem(`🎛️ ${label}.`);
+      return {
+        status: 'sucesso',
+        acao: action,
+        mensagem: label
+      };
+    }
+    case 'gerenciar_clipboard': {
+      const acao = norm(args?.acao || 'ler');
+      if (acao === 'copiar') {
+        const texto = String(args?.texto || '').trim();
+        if (!texto) return { status: 'erro', mensagem: 'Informe o texto que devo copiar.' };
+        await writeDesktopClipboard(texto);
+        ctx.exibirMensagem('📋 Texto copiado para a área de transferência.');
+        return { status: 'sucesso', acao: 'copiado', tamanho: texto.length };
+      }
+      const conteudo = await readDesktopClipboard();
+      return {
+        status: 'sucesso',
+        acao: 'lido',
+        conteudo: String(conteudo || '').slice(0, 6000)
       };
     }
     default:

@@ -63,13 +63,13 @@ jobs:
             ## Bastian Desktop (Windows — Tauri v2)
 
             Baixe e execute o instalador `.exe` (NSIS) ou `.msi` abaixo.
-            - **Atalho global:** `Alt + Espaço` (ou `Ctrl + Shift + Espaço`) chama/oculta o Bastian de qualquer janela
-            - **Voz instantânea:** `Ctrl + Alt + V`
-            - **Modo HUD (Tela Cheia):** `Ctrl + Alt + H`
+            - **Barra Rápida Flutuante (Spotlight):** `Alt + Espaço` (ou `Ctrl + Shift + Espaço`) sobre qualquer app do Windows (`Esc` fecha)
+            - **Ver Minha Tela (IA Multimodal):** `Ctrl + Alt + S` captura o que está na tela para o Bastian te ajudar
+            - **Analisar Clipboard:** `Ctrl + Alt + C` lê o que você copiou com `Ctrl + C` para resumir, traduzir, explicar ou registrar
+            - **Painel Completo:** `Ctrl + Alt + B` | **Voz:** `Ctrl + Alt + V` | **Modo HUD:** `Ctrl + Alt + H`
             - **Sempre atualizado:** a interface conecta diretamente em `https://usebastian.vercel.app`, recebendo melhorias da IA e layout automaticamente.
           releaseDraft: false
           prerelease: false
-          overwrite: true
 
       - name: Compilar artefato de teste (workflow_dispatch sem release)
         if: github.event_name == 'workflow_dispatch' && inputs.publish_release == false

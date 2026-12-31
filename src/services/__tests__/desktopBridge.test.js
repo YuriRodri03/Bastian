@@ -18,9 +18,13 @@ vi.mock('../../lib/supabase', () => ({
 import {
   isDesktopApp,
   resolveLocalAppKey,
+  resolveMediaAction,
   getDesktopInfo,
   openDesktopLocalApp,
+  controlPcMedia,
   toggleDesktopAlwaysOnTop,
+  readDesktopClipboard,
+  writeDesktopClipboard,
   subscribeDesktopActions
 } from '../desktopBridge';
 import { parseTextCommand } from '../bastian/textCommands';
@@ -39,19 +43,32 @@ describe('Bastian Desktop (Tauri v2) — Bridge e comandos locais', () => {
     expect(info.platform).toBe('web');
   });
 
-  it('resolve aliases naturais de aplicativos locais para chaves seguras da allowlist', () => {
+  it('resolve aliases naturais de aplicativos, pastas e mídia para chaves seguras', () => {
     expect(resolveLocalAppKey('VS Code')).toBe('vscode');
     expect(resolveLocalAppKey('Spotify')).toBe('spotify');
-    expect(resolveLocalAppKey('Calculadora')).toBe('calculator');
-    expect(resolveLocalAppKey('Bloco de Notas')).toBe('notepad');
+    expect(resolveLocalAppKey('Downloads')).toBe('downloads');
+    expect(resolveLocalAppKey('Área de Trabalho')).toBe('desktop');
     expect(resolveLocalAppKey('Configurações')).toBe('settings');
     expect(resolveLocalAppKey('malware.exe')).toBeNull();
+
+    expect(resolveMediaAction('pausar música')).toBe('play_pause');
+    expect(resolveMediaAction('próxima música')).toBe('next');
+    expect(resolveMediaAction('aumentar volume')).toBe('volume_up');
+    expect(resolveMediaAction('bloquear pc')).toBe('lock_screen');
+    expect(resolveMediaAction('acao invalida')).toBeNull();
   });
 
-  it('invoca IPC Tauri corretamente quando rodando dentro do Bastian Desktop', async () => {
+  it('invoca IPC Tauri corretamente para apps, mídia, clipboard e eventos nativos', async () => {
+    let fakeClip = 'Texto copiado fora do app';
     const invoke = vi.fn(async (cmd, args) => {
       if (cmd === 'open_local_app') return args.appKey;
+      if (cmd === 'control_pc_media') return args.action;
       if (cmd === 'toggle_always_on_top') return true;
+      if (cmd === 'read_clipboard_text') return fakeClip;
+      if (cmd === 'write_clipboard_text') {
+        fakeClip = args.text;
+        return null;
+      }
       return null;
     });
     const unlisten = vi.fn();
@@ -67,6 +84,13 @@ describe('Bastian Desktop (Tauri v2) — Bridge e comandos locais', () => {
     const launched = await openDesktopLocalApp('VS Code');
     expect(launched).toEqual({ key: 'vscode', label: 'VS Code' });
     expect(invoke).toHaveBeenCalledWith('open_local_app', { appKey: 'vscode' });
+
+    const media = await controlPcMedia('pausar música');
+    expect(media.action).toBe('play_pause');
+
+    expect(await readDesktopClipboard()).toBe('Texto copiado fora do app');
+    await writeDesktopClipboard('Resposta do Bastian');
+    expect(await readDesktopClipboard()).toBe('Resposta do Bastian');
 
     const pinned = await toggleDesktopAlwaysOnTop();
     expect(pinned).toBe(true);
@@ -88,14 +112,22 @@ describe('Bastian Desktop (Tauri v2) — Bridge e comandos locais', () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 
-  it('reconhece atalhos de texto para apps locais e janela desktop', () => {
+  it('reconhece atalhos de texto para apps, pastas, mídia e janela desktop', () => {
     expect(parseTextCommand('abrir spotify')).toMatchObject({
       toolName: 'abrir_app_pc',
       args: { app: 'spotify' }
     });
-    expect(parseTextCommand('abrir vs code')).toMatchObject({
+    expect(parseTextCommand('abrir downloads')).toMatchObject({
       toolName: 'abrir_app_pc',
-      args: { app: 'vscode' }
+      args: { app: 'downloads' }
+    });
+    expect(parseTextCommand('pausar música')).toMatchObject({
+      toolName: 'controlar_pc_midia',
+      args: { acao: 'play_pause' }
+    });
+    expect(parseTextCommand('minimizar')).toMatchObject({
+      toolName: 'controlar_sistema',
+      args: { acao: 'minimizar_janela' }
     });
     expect(parseTextCommand('sempre no topo')).toMatchObject({
       toolName: 'controlar_sistema',

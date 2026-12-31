@@ -183,7 +183,8 @@ export const BASTIAN_TOOL_DECLARATIONS = [
             'fechar_hud',
             'abrir_diagnostico',
             'sempre_no_topo',
-            'minimizar_bandeja'
+            'minimizar_bandeja',
+            'minimizar_janela'
           ],
           description: 'Ação de controle do sistema.'
         },
@@ -373,20 +374,60 @@ export const BASTIAN_TOOL_DECLARATIONS = [
     }
   },
 
-  // FERRAMENTA 13: ABRIR APLICATIVO LOCAL NO PC (BASTIAN DESKTOP / TAURI)
+  // FERRAMENTA 13: ABRIR APLICATIVO OU PASTA LOCAL NO PC (BASTIAN DESKTOP / TAURI)
   {
     name: 'abrir_app_pc',
     description:
-      'Abre um aplicativo autorizado no computador Windows do usuário quando o Bastian está rodando no app Desktop nativo (Tauri). Apps aceitos: vscode, spotify, discord, whatsapp, calculator, notepad, explorer, terminal, settings, clock, calendar, edge, notion, obsidian.',
+      'Abre um aplicativo ou pasta autorizada no computador Windows do usuário quando o Bastian está rodando no app Desktop nativo (Tauri). Aceitos: vscode, spotify, discord, whatsapp, calculator, notepad, explorer, terminal, settings, clock, calendar, edge, notion, obsidian, downloads, documents, desktop, pictures.',
     parameters: {
       type: 'OBJECT',
       properties: {
         app: {
           type: 'STRING',
-          description: 'Nome ou identificador do aplicativo local (ex.: "spotify", "vscode", "calculadora", "terminal", "whatsapp").'
+          description: 'Nome ou identificador do aplicativo/pasta local (ex.: "spotify", "vscode", "calculadora", "downloads", "terminal").'
         }
       },
       required: ['app']
+    }
+  },
+
+  // FERRAMENTA 14: CONTROLAR MÍDIA, VOLUME E BLOQUEIO DO WINDOWS (BASTIAN DESKTOP)
+  {
+    name: 'controlar_pc_midia',
+    description:
+      'Controla mídia, volume ou bloqueio de tela do Windows quando o Bastian está rodando no app Desktop nativo.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        acao: {
+          type: 'STRING',
+          enum: ['play_pause', 'next', 'prev', 'mute', 'volume_up', 'volume_down', 'lock_screen'],
+          description: 'Ação de mídia/sistema do PC.'
+        }
+      },
+      required: ['acao']
+    }
+  },
+
+  // FERRAMENTA 15: LER OU COPIAR PARA ÁREA DE TRANSFERÊNCIA (CLIPBOARD)
+  {
+    name: 'gerenciar_clipboard',
+    description:
+      'Lê o texto atualmente copiado na área de transferência (Ctrl+C) do computador ou copia um texto pronto para a área de transferência para o usuário colar (Ctrl+V) em outro app.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        acao: {
+          type: 'STRING',
+          enum: ['ler', 'copiar'],
+          description: 'Se "ler", retorna o conteúdo atual do clipboard; se "copiar", grava `texto` no clipboard.'
+        },
+        texto: {
+          type: 'STRING',
+          description: 'Texto a ser copiado quando acao="copiar".'
+        }
+      },
+      required: ['acao']
     }
   }
 ];

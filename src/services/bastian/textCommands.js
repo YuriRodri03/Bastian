@@ -1,6 +1,11 @@
 // src/services/bastian/textCommands.js
 import { norm, parseValor } from './helpers';
-import { resolveLocalAppKey, LOCAL_APP_LABELS } from '../desktopBridge';
+import {
+  resolveLocalAppKey,
+  LOCAL_APP_LABELS,
+  resolveMediaAction,
+  MEDIA_ACTION_LABELS
+} from '../desktopBridge';
 
 /**
  * Interpreta um comando em texto livre digitado no Command Palette (Ctrl+K)
@@ -380,6 +385,15 @@ export const parseTextCommand = (rawInput = '') => {
   }
 
   // 11. Controles nativos do Bastian Desktop (Windows/Tauri)
+  if (fullNorm === 'minimizar' || fullNorm === 'minimizar janela') {
+    return {
+      kind: 'tool',
+      toolName: 'controlar_sistema',
+      args: { acao: 'minimizar_janela' },
+      label: 'Minimizar janela do Bastian'
+    };
+  }
+
   if (
     fullNorm === 'sempre no topo' ||
     fullNorm === 'fixar janela' ||
@@ -402,6 +416,16 @@ export const parseTextCommand = (rawInput = '') => {
       toolName: 'controlar_sistema',
       args: { acao: 'minimizar_bandeja' },
       label: 'Ocultar Bastian na bandeja do Windows'
+    };
+  }
+
+  const mediaAction = resolveMediaAction(fullNorm);
+  if (mediaAction) {
+    return {
+      kind: 'tool',
+      toolName: 'controlar_pc_midia',
+      args: { acao: mediaAction },
+      label: MEDIA_ACTION_LABELS[mediaAction] || 'Controlar mídia do PC'
     };
   }
 
