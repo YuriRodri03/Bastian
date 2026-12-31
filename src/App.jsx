@@ -248,12 +248,15 @@ function App() {
     <BrowserRouter>
       <SystemNavigationBridge />
       <Toaster
-        position="bottom-right"
+        position="top-right"
+        containerStyle={{ top: 72 }}
         toastOptions={{
           style: {
-            background: '#1e293b',
+            background: '#0f172a',
             color: '#f8fafc',
-            border: '1px solid #334155'
+            border: '1px solid #334155',
+            borderRadius: '14px',
+            fontSize: '13px'
           }
         }}
       />
@@ -270,7 +273,7 @@ function App() {
         </div>
       )}
 
-      <main className="bg-slate-950 min-h-screen text-slate-100 pb-24">
+      <main className="bg-slate-950 min-h-screen text-slate-100 pb-36 md:pb-24">
         <AppErrorBoundary>
           <Suspense fallback={<PageLoader />}>
             <Routes>

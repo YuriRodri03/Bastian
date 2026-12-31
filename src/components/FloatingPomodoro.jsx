@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { toast as hotToast } from 'react-hot-toast';
 import { usePomodoroStore, formatPomodoroTime } from '../store/usePomodoroStore';
 import {
-  Play, Pause, RotateCcw, Bell, X, Maximize2, Minimize2, Flame
+  Play, Pause, RotateCcw, X, Maximize2, Minimize2, Flame
 } from 'lucide-react';
 
 export default function FloatingPomodoro() {
@@ -42,6 +43,13 @@ export default function FloatingPomodoro() {
     }
   }, [isRunning, timeLeft, pomodoroMode]);
 
+  // 3. Notificação unificada via react-hot-toast
+  useEffect(() => {
+    if (toast.show && toast.message) {
+      hotToast(toast.message, { icon: '⏱️', duration: 5000 });
+    }
+  }, [toast.show, toast.message]);
+
   const totalDuration = getCurrentModeDuration();
   const isTimerModifiedOrActive = isRunning || timeLeft < totalDuration;
   const isOnDashboard = location.pathname === '/' || location.pathname === '/dashboard';
@@ -51,19 +59,10 @@ export default function FloatingPomodoro() {
   // - OU o usuário clicou no ícone de fixar (PictureInPicture)
   const shouldShowFloating = (!isOnDashboard && isTimerModifiedOrActive) || isFloatingPinned;
 
-  return (
-    <>
-      {/* TOAST GLOBAL DO POMODORO (Aparece em qualquer página quando o tempo acaba) */}
-      {toast.show && (
-        <div className="fixed top-6 right-6 z-[120] flex items-center gap-3 px-5 py-3.5 rounded-2xl border bg-slate-900/95 border-indigo-500/40 text-indigo-200 shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-top-4 duration-300">
-          <Bell size={18} className="text-indigo-400 animate-bounce shrink-0" />
-          <span className="text-xs sm:text-sm font-bold tracking-wide">{toast.message}</span>
-        </div>
-      )}
+  if (!shouldShowFloating) return null;
 
-      {/* MINI-PLAYER FLUTUANTE */}
-      {shouldShowFloating && (
-        <div className="fixed bottom-20 sm:bottom-6 left-4 sm:left-6 z-[110] animate-in fade-in slide-in-from-bottom-4 duration-200">
+  return (
+    <div className="fixed bottom-20 md:bottom-6 left-4 sm:left-6 z-[45] animate-in fade-in slide-in-from-bottom-4 duration-200">
           {!isExpanded ? (
             /* MODO PÍLULA COMPACTA (Dynamic Island Style) */
             <div className="flex items-center gap-2.5 bg-slate-900/95 border border-white/15 px-3.5 py-2 rounded-full shadow-[0_8px_30px_rgba(0,0,0,0.6)] backdrop-blur-xl">
@@ -188,8 +187,6 @@ export default function FloatingPomodoro() {
               </div>
             </div>
           )}
-        </div>
-      )}
-    </>
+    </div>
   );
 }

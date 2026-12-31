@@ -1,5 +1,6 @@
 // src/pages/Treino.jsx
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { toast as hotToast } from 'react-hot-toast';
 import { useFitnessStore } from '../store/useFitnessStore';
 import {
   Dumbbell, Trash2, Calendar, Scale, Ruler, Play, Plus,
@@ -49,20 +50,16 @@ export default function Treino() {
 
   /* ------------------------------ Toast e ações ------------------------------ */
 
-  const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
-  const toastTimerRef = useRef(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const confirmTimerRef = useRef(null);
   const [savingKey, setSavingKey] = useState(null);
 
   const showToast = (message, type = 'success') => {
-    clearTimeout(toastTimerRef.current);
-    setToast({ show: true, message, type });
-    toastTimerRef.current = setTimeout(() => setToast((prev) => ({ ...prev, show: false })), 3500);
+    if (type === 'error') hotToast.error(message);
+    else hotToast.success(message);
   };
 
   useEffect(() => () => {
-    clearTimeout(toastTimerRef.current);
     clearTimeout(confirmTimerRef.current);
   }, []);
 
@@ -477,18 +474,6 @@ export default function Treino() {
 
   return (
     <div className="min-h-[calc(100vh-80px)] w-full px-3 py-6 sm:p-8 font-sans flex flex-col items-center overflow-x-hidden box-border max-w-[100vw] relative">
-
-      {/* Toast */}
-      <div
-        role="status"
-        aria-live="polite"
-        className={`fixed top-6 left-1/2 -translate-x-1/2 z-[100] flex items-center gap-3 px-5 py-3.5 rounded-2xl border shadow-2xl backdrop-blur-xl transition-all duration-300 transform ${
-          toast.show ? 'translate-y-0 opacity-100 scale-100' : '-translate-y-10 opacity-0 scale-95 pointer-events-none'
-        } ${toast.type === 'error' ? 'bg-rose-950/95 border-rose-500/30 text-rose-300' : 'bg-emerald-950/95 border-emerald-500/30 text-emerald-300'}`}
-      >
-        {toast.type === 'error' ? <AlertCircle size={18} /> : <Check size={18} />}
-        <span className="text-xs sm:text-sm font-bold tracking-wide">{toast.message}</span>
-      </div>
 
       {/* CABEÇALHO */}
       <div className="w-full max-w-7xl mb-6 sm:mb-8 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-6">

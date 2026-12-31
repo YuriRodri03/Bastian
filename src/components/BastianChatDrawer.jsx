@@ -10,7 +10,10 @@ import {
   AlertCircle,
   Wrench,
   ImagePlus,
-  Camera
+  Camera,
+  Copy,
+  Check,
+  RotateCw
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { useChatStore } from '../store/useChatStore';
@@ -41,6 +44,7 @@ export default function BastianChatDrawer() {
   const [dragging, setDragging] = useState(false);
   const [sending, setSending] = useState(false);
   const [toolStatus, setToolStatus] = useState(null);
+  const [copiedId, setCopiedId] = useState(null);
 
   const scrollRef = useRef(null);
   const inputRef = useRef(null);
@@ -286,7 +290,48 @@ export default function BastianChatDrawer() {
                       </div>
                     )}
                   </div>
-                  <span className="text-[10px] text-slate-500 mt-1 px-1 font-mono">{msg.createdAt}</span>
+                  <div className="flex items-center gap-2 mt-1 px-1">
+                    <span className="text-[10px] text-slate-500 font-mono">{msg.createdAt}</span>
+                    {!isUser && msg.text && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard?.writeText(msg.text);
+                            setCopiedId(msg.id);
+                            setTimeout(() => setCopiedId((cur) => (cur === msg.id ? null : cur)), 1800);
+                          } catch {
+                            toast.error('Não foi possível copiar.');
+                          }
+                        }}
+                        title="Copiar resposta"
+                        className="inline-flex items-center gap-1 text-[10px] text-slate-500 hover:text-cyan-300 transition-colors"
+                      >
+                        {copiedId === msg.id ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-400" />
+                            <span className="text-emerald-400">Copiado</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copiar</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                    {isUser && msg.text && !sending && !msg.imagePreview && !msg.hadImage && (
+                      <button
+                        type="button"
+                        onClick={() => handleSend(msg.text, null)}
+                        title="Reenviar mensagem"
+                        className="inline-flex items-center gap-1 text-[10px] text-slate-500 hover:text-cyan-300 transition-colors"
+                      >
+                        <RotateCw className="w-3 h-3" />
+                        <span>Reenviar</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })
