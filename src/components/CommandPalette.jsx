@@ -20,7 +20,8 @@ import {
   Eye,
   EyeOff,
   Radar,
-  MessageSquareText
+  MessageSquareText,
+  CalendarRange
 } from 'lucide-react';
 
 import { parseTextCommand } from '../services/bastian/textCommands';
@@ -32,6 +33,7 @@ import { useInboxStore } from '../store/useInboxStore';
 import { useKanbanStore } from '../store/useKanbanStore';
 import { useFitnessStore } from '../store/useFitnessStore';
 import { usePomodoroStore } from '../store/usePomodoroStore';
+import { useMemoryStore } from '../store/useMemoryStore';
 import { useUiStore } from '../store/useUiStore';
 import { getLocalTodayISO } from '../store/storeHelpers';
 import {
@@ -41,9 +43,11 @@ import {
   downloadFile
 } from '../utils/exportData';
 import { agendaItemsToICS } from '../services/googleCalendarService';
+import { searchAcrossBastian } from '../utils/globalSearch';
 
 const EXEMPLOS = [
   'briefing',
+  'revisão da semana',
   'despesa 45,90 almoço',
   'tarefa revisar artigo',
   'agenda 15:00 reunião orientador',
@@ -63,6 +67,12 @@ export default function CommandPalette() {
 
   const isPomodoroRunning = usePomodoroStore((s) => s.isRunning);
   const privacyMode = useUiStore((s) => s.privacyMode);
+  const transactions = useFinanceStore((s) => s.transactions);
+  const agendaItems = useAgendaStore((s) => s.agendaItems);
+  const inboxTasks = useInboxStore((s) => s.inboxTasks);
+  const kanbanTasks = useKanbanStore((s) => s.tasks);
+  const fichasTreino = useFitnessStore((s) => s.fichasTreino);
+  const memories = useMemoryStore((s) => s.memories);
 
   // Atalho global Ctrl+K / Cmd+K e evento customizado da Navbar
   useEffect(() => {
@@ -97,6 +107,23 @@ export default function CommandPalette() {
 
   const parsedCommand = useMemo(() => parseTextCommand(query), [query]);
 
+  const globalResults = useMemo(
+    () =>
+      isOpen
+        ? searchAcrossBastian(query, {
+            transactions,
+            agendaItems,
+            inboxTasks,
+            kanbanTasks,
+            fichasTreino,
+            memories,
+            hideValues: privacyMode,
+            limit: 6
+          })
+        : [],
+    [isOpen, query, transactions, agendaItems, inboxTasks, kanbanTasks, fichasTreino, memories, privacyMode]
+  );
+
   const quickActions = useMemo(() => {
     const today = getLocalTodayISO();
     const list = [
@@ -113,6 +140,22 @@ export default function CommandPalette() {
             'gerar_briefing_dia',
             { incluir_web: true },
             { exibirMensagem: (msg) => toast(msg, { icon: '📡' }) }
+          );
+        }
+      },
+      {
+        id: 'action-weekly-review',
+        group: 'Bastian',
+        label: 'Revisão Semanal Executiva (7 dias)',
+        keywords: 'revisao semanal semana resumo relatorio 7 dias comparativo',
+        icon: CalendarRange,
+        run: async () => {
+          setIsOpen(false);
+          await hidratarStoresSeNecessario();
+          await executarFerramenta(
+            'gerar_revisao_semanal',
+            {},
+            { exibirMensagem: (msg) => toast(msg, { icon: '📊' }) }
           );
         }
       },
@@ -321,8 +364,17 @@ export default function CommandPalette() {
     }
   };
 
-  // Lista combinada: comando interpretado no topo (se houver) + ações filtradas
-  const totalItems = (parsedCommand ? 1 : 0) + quickActions.length;
+  const openGlobalResult = (item) => {
+    setIsOpen(false);
+    if (item.action === 'open_memories') {
+      useUiStore.getState().openMemoryModal();
+    } else if (item.route) {
+      navigate(item.route);
+    }
+  };
+
+  // Lista combinada: comando interpretado no topo (se houver) + resultados globais + ações filtradas
+  const totalItems = (parsedCommand ? 1 : 0) + globalResults.length + quickActions.length;
 
   useEffect(() => {
     setSelectedIndex(0);
@@ -337,11 +389,17 @@ export default function CommandPalette() {
       if (totalItems > 0) setSelectedIndex((i) => (i - 1 + totalItems) % totalItems);
     } else if (e.key === 'Enter') {
       e.preventDefault();
+      const offsetAfterCmd = parsedCommand ? 1 : 0;
       if (parsedCommand && selectedIndex === 0) {
         executarComandoTexto(parsedCommand);
         return;
       }
-      const actionIdx = parsedCommand ? selectedIndex - 1 : selectedIndex;
+      const globalIdx = selectedIndex - offsetAfterCmd;
+      if (globalIdx >= 0 && globalIdx < globalResults.length) {
+        openGlobalResult(globalResults[globalIdx]);
+        return;
+      }
+      const actionIdx = globalIdx - globalResults.length;
       const action = quickActions[actionIdx];
       if (action) {
         action.run();
@@ -375,6 +433,8 @@ export default function CommandPalette() {
             e.preventDefault();
             if (parsedCommand) {
               executarComandoTexto(parsedCommand);
+            } else if (globalResults[0]) {
+              openGlobalResult(globalResults[0]);
             } else if (quickActions[0]) {
               quickActions[0].run();
             } else if (query.trim()) {
@@ -398,7 +458,7 @@ export default function CommandPalette() {
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
             disabled={isRunning}
-            placeholder='Digite um comando ou pergunte algo em linguagem natural...'
+            placeholder='Busque dados, digite um comando ou pergunte ao Bastian...'
             className="w-full bg-transparent text-sm sm:text-base text-slate-100 placeholder:text-slate-500 focus:outline-none"
           />
           {query.trim() && (
@@ -440,7 +500,7 @@ export default function CommandPalette() {
           </div>
         )}
 
-        {/* Lista de sugestões e ações */}
+        {/* Lista de sugestões, resultados globais e ações */}
         <div className="max-h-[55vh] overflow-y-auto p-2 space-y-1">
           {parsedCommand && (
             <button
@@ -469,9 +529,40 @@ export default function CommandPalette() {
             </button>
           )}
 
+          {globalResults.length > 0 && (
+            <div className="pt-1 pb-1 space-y-1">
+              <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Resultados no Sistema
+              </div>
+              {globalResults.map((item, idx) => {
+                const listIdx = (parsedCommand ? 1 : 0) + idx;
+                const active = selectedIndex === listIdx;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => openGlobalResult(item)}
+                    onMouseEnter={() => setSelectedIndex(listIdx)}
+                    className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-left transition-colors ${
+                      active ? 'bg-slate-800 text-white' : 'text-slate-300 hover:bg-slate-800/60'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium truncate">{item.title}</p>
+                      <p className="text-[11px] text-slate-400 truncate">{item.subtitle}</p>
+                    </div>
+                    <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 shrink-0">
+                      {item.module}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {quickActions.map((action, idx) => {
             const Icon = action.icon;
-            const globalIdx = parsedCommand ? idx + 1 : idx;
+            const globalIdx = (parsedCommand ? 1 : 0) + globalResults.length + idx;
             const active = selectedIndex === globalIdx;
             return (
               <button
@@ -492,7 +583,7 @@ export default function CommandPalette() {
             );
           })}
 
-          {!parsedCommand && quickActions.length === 0 && query.trim() && (
+          {!parsedCommand && globalResults.length === 0 && quickActions.length === 0 && query.trim() && (
             <button
               type="button"
               onClick={() => {

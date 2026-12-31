@@ -6,6 +6,7 @@ import { useAgendaStore } from '../store/useAgendaStore';
 import { useInboxStore } from '../store/useInboxStore';
 import { useUiStore } from '../store/useUiStore';
 import BriefingView from './stage/BriefingView';
+import WeeklyReviewView from './stage/WeeklyReviewView';
 import {
   X, Sun, Cloud, CloudRain, CloudSun, Droplets, Thermometer,
   TrendingUp, TrendingDown, Landmark, Coins, Newspaper, ExternalLink,
@@ -726,6 +727,7 @@ export default function BastianStage() {
       {/* Corpo Dinâmico */}
       <div className="p-5 overflow-y-auto custom-scrollbar">
         {viewType === 'briefing' && <BriefingView data={payload} onNavigate={handleGoTo} />}
+        {viewType === 'weekly_review' && <WeeklyReviewView data={payload} onNavigate={handleGoTo} />}
         {viewType === 'clima' && <ClimaView data={payload} />}
         {viewType === 'mercado' && <MercadoView data={payload} />}
         {viewType === 'noticias' && <NoticiasView data={payload} />}

@@ -30,7 +30,7 @@ import {
   grupoDe
 } from './helpers';
 import { abrirStageWeb, buscarFontesVisuais, buscarNaWeb } from './webSources';
-import { gerarInsightsCruzados, montarBriefingDoDia } from './briefingEngine';
+import { gerarInsightsCruzados, montarBriefingDoDia, montarRevisaoSemanal } from './briefingEngine';
 
 const RESERVA_MINIMA = 300; // colchão mantido na sugestão de reserva
 const vazio = (v) => !v || v.length === 0;
@@ -810,6 +810,15 @@ export const executarFerramenta = async (name, args, ctx) => {
         `📡 Briefing pronto (${briefing.agenda_hoje.length} compromissos · ${briefing.insights_cruzados.length} insights)`
       );
       return { status: 'sucesso', ...briefing };
+    }
+    case 'gerar_revisao_semanal': {
+      ctx.exibirMensagem('📊 Compilando Revisão Semanal Executiva...');
+      const revisao = montarRevisaoSemanal();
+      useStageStore.getState().openStage('weekly_review', revisao, 'Revisão Semanal');
+      ctx.exibirMensagem(
+        `📊 Revisão semanal pronta (${revisao.saude.treinos_semana} treinos · ${revisao.produtividade.tarefas_concluidas} tarefas feitas)`
+      );
+      return { status: 'sucesso', ...revisao };
     }
     case 'controlar_sistema':
       return controlarSistema(args, ctx);

@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useFinanceStore } from '../store/useFinanceStore';
 import { useFinanceMetrics } from '../hooks/useFinanceMetrics';
 import FinanceAnalyticsPanel from '../components/FinanceAnalyticsPanel';
+import BudgetPanel from '../components/finance/BudgetPanel';
 import { toBRL, sumCents, labelCls, inputCls } from '../components/finance/financeShared';
 import { Money, CustomTooltip, SummaryCard } from '../components/finance/FinancePrimitives';
 import FaturaModal from '../components/finance/FaturaModal';
@@ -495,6 +496,16 @@ export default function Financeiro() {
         hideValues={hideValues}
         activeCategoryFilter={searchTerm}
         onSelectMonth={(m) => setFilterMonth(m)}
+        onSelectCategory={(cat) => setSearchTerm(cat)}
+      />
+
+      {/* Metas de Orçamento Mensal & Replicação de Contas Fixas */}
+      <BudgetPanel
+        transactions={transactions}
+        filterMonth={filterMonth}
+        filterYear={filterYear}
+        hideValues={hideValues}
+        onAddTransaction={addTransaction}
         onSelectCategory={(cat) => setSearchTerm(cat)}
       />
 
