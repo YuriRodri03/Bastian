@@ -16,13 +16,20 @@ import { useChatStore } from './store/useChatStore';
 import { useStageStore } from './store/useStageStore';
 import { useMemoryStore } from './store/useMemoryStore';
 import { useUiStore } from './store/useUiStore';
+import { usePomodoroStore } from './store/usePomodoroStore';
 
 // IMPORT DOS SERVIÇOS (PUSH + REALTIME + PREFERENCES SYNC + PROTOCOLOS)
 import { sincronizarPushSeJaPermitido } from './services/pushService';
 import { iniciarRealtimeSync } from './services/realtimeSync';
 import { startPreferencesSync, hydratePreferencesFromCloud } from './services/preferencesSync';
 import { executeProtocol } from './services/bastian/protocolEngine';
-import { subscribeDesktopActions, isQuickBarMode } from './services/desktopBridge';
+import {
+  isDesktopApp,
+  isMiniWindowMode,
+  subscribeDesktopActions,
+  syncDesktopPomodoroState,
+  subscribeDesktopPomodoroControl
+} from './services/desktopBridge';
 
 // IMPORTS DOS COMPONENTES GLOBAIS E PÁGINAS (CODE-SPLITTING)
 import Login from './pages/Login';
@@ -39,7 +46,7 @@ const BastianStage = lazyWithRetry(() => import('./components/BastianStage'));
 const MemoryModal = lazyWithRetry(() => import('./components/MemoryModal'));
 const BastianChatDrawer = lazyWithRetry(() => import('./components/BastianChatDrawer'));
 const JarvisHudOverlay = lazyWithRetry(() => import('./components/JarvisHudOverlay'));
-const QuickCommandOverlay = lazyWithRetry(() => import('./components/QuickCommandOverlay'));
+const BastianMiniWidget = lazyWithRetry(() => import('./components/BastianMiniWidget'));
 
 // =====================================================================
 // 1. REGISTRO DO SERVICE WORKER (Bastian Notifier + Offline PWA)
@@ -303,7 +310,47 @@ function App() {
     };
   }, [user, fetchAgendaItems, fetchTransactions, fetchInboxTasks, fetchKanbanTasks, fetchHealthLogs, fetchMemoria, fetchMemories]);
 
-  if (isQuickBarMode()) {
+  // Sincroniza Pomodoro em tempo real entre a janela principal e a Mini-Janela flutuante (Tauri Desktop)
+  useEffect(() => {
+    if (!isDesktopApp() || isMiniWindowMode()) return undefined;
+
+    const pushState = (s) => {
+      syncDesktopPomodoroState({
+        timeLeft: s.timeLeft,
+        isRunning: s.isRunning,
+        pomodoroMode: s.pomodoroMode,
+        focusTag: s.focusTag
+      });
+    };
+
+    pushState(usePomodoroStore.getState());
+    const unsubStore = usePomodoroStore.subscribe((state, prev) => {
+      if (
+        state.timeLeft !== prev.timeLeft ||
+        state.isRunning !== prev.isRunning ||
+        state.pomodoroMode !== prev.pomodoroMode ||
+        state.focusTag !== prev.focusTag
+      ) {
+        pushState(state);
+      }
+    });
+
+    const unsubControl = subscribeDesktopPomodoroControl((action) => {
+      const pom = usePomodoroStore.getState();
+      if (action === 'toggle') pom.toggleRunning();
+      else if (action === 'reset') pom.resetTimer();
+      else if (action === 'mode_foco') pom.switchMode('foco');
+      else if (action === 'mode_pausa') pom.switchMode('pausa_curta');
+      pushState(usePomodoroStore.getState());
+    });
+
+    return () => {
+      unsubStore();
+      unsubControl();
+    };
+  }, []);
+
+  if (isMiniWindowMode()) {
     return (
       <AppErrorBoundary>
         <Toaster
@@ -319,7 +366,7 @@ function App() {
           }}
         />
         <Suspense fallback={null}>
-          <QuickCommandOverlay />
+          <BastianMiniWidget />
         </Suspense>
       </AppErrorBoundary>
     );

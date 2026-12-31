@@ -432,16 +432,16 @@ export default function Navbar() {
                           onClick={async () => {
                             setProfileOpen(false);
                             try {
-                              await openQuickBar('focus');
+                              await openQuickBar('expand');
                             } catch (err) {
-                              toast.error(err?.message || 'Não foi possível abrir a Barra Rápida.');
+                              toast.error(err?.message || 'Não foi possível abrir a Mini-Janela.');
                             }
                           }}
                           className="w-full px-2 py-1.5 flex items-center justify-between text-xs text-cyan-300 hover:bg-cyan-500/10 rounded-lg transition-colors"
                         >
                           <span className="flex items-center gap-2">
                             <Command className="w-3.5 h-3.5" />
-                            Barra Rápida (Fora do App)
+                            Mini-Janela Flutuante
                           </span>
                           <span className="font-mono text-[9px] text-slate-500">
                             {desktopInfo?.activeShortcut || 'Alt+Espaço'}
@@ -460,7 +460,7 @@ export default function Navbar() {
                           className="w-full flex items-center gap-2 px-2 py-1.5 text-xs text-slate-300 hover:bg-slate-800/80 rounded-lg transition-colors"
                         >
                           <Minimize2 className="w-3.5 h-3.5 text-sky-400" />
-                          Minimizar Janela
+                          Minimizar para Mini-Janela
                         </button>
                         <button
                           type="button"

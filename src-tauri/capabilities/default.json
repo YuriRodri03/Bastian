@@ -2,14 +2,17 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capacidades seguras do Bastian Desktop restritas exclusivamente à origem oficial do Bastian e desenvolvimento local.",
-  "windows": ["main", "quickbar"],
+  "windows": ["main", "mini"],
   "remote": {
     "urls": [
+      "https://usebastian.vercel.app",
       "https://usebastian.vercel.app/*",
+      "http://localhost:5173",
       "http://localhost:5173/*"
     ]
   },
   "permissions": [
+    "allow-bastian-desktop",
     "core:default",
     "core:window:allow-show",
     "core:window:allow-hide",
@@ -21,6 +24,8 @@
     "core:window:allow-set-always-on-top",
     "core:window:allow-is-always-on-top",
     "core:window:allow-start-dragging",
+    "core:window:allow-set-size",
+    "core:window:allow-set-position",
     "core:window:allow-center",
     "core:event:default",
     "opener:default",

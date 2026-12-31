@@ -62,12 +62,10 @@ jobs:
           releaseBody: |
             ## Bastian Desktop (Windows — Tauri v2)
 
-            Baixe e execute o instalador `.exe` (NSIS) ou `.msi` abaixo.
-            - **Barra Rápida Flutuante (Spotlight):** `Alt + Espaço` (ou `Ctrl + Shift + Espaço`) sobre qualquer app do Windows (`Esc` fecha)
-            - **Ver Minha Tela (IA Multimodal):** `Ctrl + Alt + S` captura o que está na tela para o Bastian te ajudar
-            - **Analisar Clipboard:** `Ctrl + Alt + C` lê o que você copiou com `Ctrl + C` para resumir, traduzir, explicar ou registrar
-            - **Painel Completo:** `Ctrl + Alt + B` | **Voz:** `Ctrl + Alt + V` | **Modo HUD:** `Ctrl + Alt + H`
-            - **Sempre atualizado:** a interface conecta diretamente em `https://usebastian.vercel.app`, recebendo melhorias da IA e layout automaticamente.
+            Baixe e execute o instalador `.msi` (recomendado) ou `.exe` abaixo.
+            - **Auto Mini-Janela ao Minimizar:** ligue o Pomodoro e minimize o Bastian — ele aparece automaticamente no canto da tela em uma mini-janela flutuante arrastável com Play/Pause/Reset ao vivo!
+            - **Expandir IA / Ver Tela / Clipboard em 1 clique:** direto na mini-janela (ou com `Alt + Espaço`) para analisar sua tela, resumir/traduzir o que você copiou com `Ctrl + C` ou controlar sua música.
+            - **Sempre atualizado:** a interface conecta diretamente em `https://usebastian.vercel.app`, com permissões ACL nativas liberadas no Tauri v2.11+.
           releaseDraft: false
           prerelease: false
 
