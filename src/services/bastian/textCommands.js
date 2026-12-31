@@ -23,8 +23,20 @@ export const parseTextCommand = (rawInput = '') => {
   const head = norm(firstSpace === -1 ? input : input.slice(0, firstSpace));
   const rest = firstSpace === -1 ? '' : input.slice(firstSpace + 1).trim();
 
-  // 0. Briefing Executivo do Dia
+  // 0. Briefing Executivo do Dia e Revisão Semanal
   const fullNorm = norm(input);
+  if (
+    ['revisao semanal', 'revisao da semana', 'resumo semanal', 'resumo da semana', 'semana'].includes(fullNorm) ||
+    (head === 'revisao' && norm(rest).includes('semana'))
+  ) {
+    return {
+      kind: 'tool',
+      toolName: 'gerar_revisao_semanal',
+      args: {},
+      label: 'Abrir Revisão Semanal Executiva'
+    };
+  }
+
   if (
     ['briefing', 'atualizar', 'atualiza', 'radar'].includes(head) ||
     ['meu dia', 'bom dia', 'resumo do dia', 'briefing do dia'].includes(fullNorm)

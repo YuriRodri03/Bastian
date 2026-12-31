@@ -265,6 +265,17 @@ export const BASTIAN_TOOL_DECLARATIONS = [
         }
       }
     }
+  },
+
+  // FERRAMENTA 9: REVISÃO SEMANAL EXECUTIVA (7 DIAS VS SEMANA ANTERIOR)
+  {
+    name: 'gerar_revisao_semanal',
+    description:
+      'Gera e exibe no Stage a Revisão Executiva dos últimos 7 dias comparando gastos, receitas, treinos, sono médio e tarefas concluídas com a semana anterior.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {}
+    }
   }
 ];
 

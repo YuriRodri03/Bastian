@@ -4,6 +4,7 @@ import { useAgendaStore } from '../../store/useAgendaStore';
 import { useInboxStore } from '../../store/useInboxStore';
 import { useFitnessStore } from '../../store/useFitnessStore';
 import { useMemoryStore } from '../../store/useMemoryStore';
+import { useBudgetStore, computeBudgetProgress } from '../../store/useBudgetStore';
 import { getLocalTodayISO } from '../../store/storeHelpers';
 import {
   CATEGORIA_APORTE,
@@ -54,7 +55,7 @@ export const sugerirProximaFicha = (fichasTreino = [], healthLogs = []) => {
 };
 
 /**
- * Analisa finanças, agenda, inbox e saúde/sono em conjunto para gerar
+ * Analisa finanças, orçamentos, agenda, inbox e saúde/sono em conjunto para gerar
  * alertas e recomendações proativas estilo J.A.R.V.I.S.
  */
 export const gerarInsightsCruzados = ({
@@ -63,6 +64,7 @@ export const gerarInsightsCruzados = ({
   inboxTasks = [],
   healthLogs = [],
   fichasTreino = [],
+  budgets = undefined,
   todayISO = getLocalTodayISO()
 } = {}) => {
   const insights = [];
@@ -101,6 +103,23 @@ export const gerarInsightsCruzados = ({
       area: 'financas',
       titulo: `${vencendoHoje.length} ${vencendoHoje.length === 1 ? 'conta vence hoje' : 'contas vencem hoje'}`,
       detalhe: `Soma de ${toBRL(total)} prevista para hoje (${vencendoHoje.map(textoFinanca).slice(0, 2).join(', ')}).`
+    });
+  }
+
+  // 1b. Alertas de Orçamento Mensal por Categoria (>= 80% ou estourado)
+  const activeBudgets = budgets ?? useBudgetStore.getState().budgets;
+  const budgetProgress = computeBudgetProgress(transactions, activeBudgets, mesAtual);
+  const criticoOrcamento = budgetProgress.find((b) => b.status === 'estourado' || b.status === 'alerta');
+  if (criticoOrcamento) {
+    insights.push({
+      id: `orcamento-${norm(criticoOrcamento.category)}`,
+      severidade: criticoOrcamento.status === 'estourado' ? 'critico' : 'atencao',
+      area: 'financas',
+      titulo:
+        criticoOrcamento.status === 'estourado'
+          ? `Orçamento de ${criticoOrcamento.category} estourado (${criticoOrcamento.pct}%)`
+          : `Orçamento de ${criticoOrcamento.category} em ${criticoOrcamento.pct}%`,
+      detalhe: `Gasto de ${toBRL(criticoOrcamento.spent)} sobre o teto mensal de ${toBRL(criticoOrcamento.limit)}.`
     });
   }
 
@@ -351,4 +370,152 @@ export const montarBriefingDoDia = async ({ incluirWeb = true, cidade = '' } = {
     insights_cruzados: insights,
     memorias_ativas: (memories || []).slice(0, 5).map((m) => ({ categoria: m.category, fato: m.content }))
   };
+};
+
+/**
+ * Monta a Revisão Semanal Executiva comparando os últimos 7 dias contra os 7 dias anteriores
+ * (finanças, treinos, sono, humor e tarefas/agenda).
+ */
+export const montarRevisaoSemanal = ({
+  transactions = useFinanceStore.getState().transactions || [],
+  agendaItems = useAgendaStore.getState().agendaItems || [],
+  inboxTasks = useInboxStore.getState().inboxTasks || [],
+  healthLogs = useFitnessStore.getState().healthLogs || [],
+  todayISO = getLocalTodayISO()
+} = {}) => {
+  const inicioSemana = daysAgoISO(todayISO, 6); // 7 dias inclusivos: hoje e 6 dias anteriores
+  const fimSemanaAnterior = daysAgoISO(todayISO, 7);
+  const inicioSemanaAnterior = daysAgoISO(todayISO, 13);
+
+  let despesasSemana = 0;
+  let despesasAnterior = 0;
+  let receitasSemana = 0;
+  const porCategoria = {};
+
+  transactions.forEach((t) => {
+    const d = t.date ? normalizeDateISO(t.date) : '';
+    if (!d) return;
+    const val = Number(t.amount) || 0;
+    const isDespesaOp = t.type === 'despesa' && t.category !== CATEGORIA_APORTE;
+    const isReceitaOp =
+      t.type === 'receita' && t.category !== CATEGORIA_RENDIMENTO && t.category !== CATEGORIA_RESGATE;
+
+    if (d >= inicioSemana && d <= todayISO) {
+      if (isDespesaOp) {
+        despesasSemana += val;
+        const cat = t.category || 'Outros';
+        porCategoria[cat] = (porCategoria[cat] || 0) + val;
+      } else if (isReceitaOp) {
+        receitasSemana += val;
+      }
+    } else if (d >= inicioSemanaAnterior && d <= fimSemanaAnterior) {
+      if (isDespesaOp) despesasAnterior += val;
+    }
+  });
+
+  const variacaoDespesasPct =
+    despesasAnterior > 0 ? Math.round(((despesasSemana - despesasAnterior) / despesasAnterior) * 100) : null;
+
+  const topCategorias = Object.entries(porCategoria)
+    .map(([categoria, total]) => ({ categoria, total: Math.round(total * 100) / 100 }))
+    .sort((a, b) => b.total - a.total)
+    .slice(0, 4);
+
+  const treinosSemana = healthLogs.filter((l) => l.type === 'treino' && logDateISO(l) >= inicioSemana && logDateISO(l) <= todayISO).length;
+  const sonosSemana = healthLogs.filter((l) => l.type === 'sono' && logDateISO(l) >= inicioSemana && logDateISO(l) <= todayISO);
+  const mediaSono =
+    sonosSemana.length > 0
+      ? Number((sonosSemana.reduce((acc, s) => acc + (Number(s.value) || 0), 0) / sonosSemana.length).toFixed(1))
+      : null;
+
+  const humoresSemana = healthLogs.filter((l) => l.type === 'humor' && logDateISO(l) >= inicioSemana && logDateISO(l) <= todayISO);
+  const mediaHumor =
+    humoresSemana.length > 0
+      ? Number((humoresSemana.reduce((acc, h) => acc + (Number(h.value) || 0), 0) / humoresSemana.length).toFixed(1))
+      : null;
+
+  const compromissosSemana = agendaItems.filter((a) => a.date >= inicioSemana && a.date <= todayISO).length;
+  const tarefasConcluidas = inboxTasks.filter((t) => t.completed && (!t.date || (t.date >= inicioSemana && t.date <= todayISO))).length;
+  const tarefasPendentes = inboxTasks.filter((t) => !t.completed).length;
+
+  const destaques = [];
+  if (variacaoDespesasPct !== null) {
+    destaques.push(
+      variacaoDespesasPct > 15
+        ? `Gastos subiram ${variacaoDespesasPct}% em relação aos 7 dias anteriores — revise ${topCategorias[0]?.categoria || 'suas maiores categorias'}.`
+        : variacaoDespesasPct < -10
+          ? `Ótima disciplina financeira: despesas caíram ${Math.abs(variacaoDespesasPct)}% frente à semana anterior.`
+          : 'Ritmo de gastos estável em relação à semana anterior.'
+    );
+  }
+  destaques.push(
+    treinosSemana >= 4
+      ? `Meta semanal batida com ${treinosSemana} treinos concluídos nos últimos 7 dias.`
+      : `Foram ${treinosSemana} de 4 treinos na semana — vale travar horários na agenda para a próxima.`
+  );
+  if (mediaSono !== null) {
+    destaques.push(
+      mediaSono >= 7
+        ? `Sono saudável na semana com média de ${mediaSono}h por noite.`
+        : `Média de sono em ${mediaSono}h (abaixo de 7h) — priorize recuperação nesta semana.`
+    );
+  }
+
+  return {
+    periodo: { inicio: inicioSemana, fim: todayISO },
+    financas: {
+      despesas_semana: Math.round(despesasSemana * 100) / 100,
+      despesas_semana_anterior: Math.round(despesasAnterior * 100) / 100,
+      variacao_despesas_pct: variacaoDespesasPct,
+      receitas_semana: Math.round(receitasSemana * 100) / 100,
+      saldo_semana: Math.round((receitasSemana - despesasSemana) * 100) / 100,
+      top_categorias: topCategorias
+    },
+    saude: {
+      treinos_semana: treinosSemana,
+      meta_semanal_treinos: 4,
+      media_sono_semana: mediaSono,
+      media_humor_semana: mediaHumor
+    },
+    produtividade: {
+      compromissos_semana: compromissosSemana,
+      tarefas_concluidas: tarefasConcluidas,
+      tarefas_pendentes: tarefasPendentes
+    },
+    destaques
+  };
+};
+
+export const formatWeeklyReviewMarkdown = (review) => {
+  const p = review?.periodo || {};
+  const f = review?.financas || {};
+  const s = review?.saude || {};
+  const pr = review?.produtividade || {};
+  const cats = (f.top_categorias || []).map((c) => `- **${c.categoria}:** ${toBRL(c.total)}`).join('\n');
+  const destaques = (review?.destaques || []).map((d) => `- ${d}`).join('\n');
+
+  return `# Revisão Semanal Executiva — Bastian
+**Período:** ${p.inicio || '--'} a ${p.fim || '--'}
+
+## Finanças (7 dias)
+- **Receitas:** ${toBRL(f.receitas_semana)}
+- **Despesas:** ${toBRL(f.despesas_semana)} (semana anterior: ${toBRL(f.despesas_semana_anterior)})
+- **Saldo líquido:** ${toBRL(f.saldo_semana)}
+
+### Maiores categorias de gasto
+${cats || '- Sem despesas registradas no período.'}
+
+## Saúde & Treino
+- **Treinos concluídos:** ${s.treinos_semana ?? 0} / ${s.meta_semanal_treinos ?? 4}
+- **Média de sono:** ${s.media_sono_semana ? `${s.media_sono_semana}h` : 'Sem registros'}
+- **Média de humor:** ${s.media_humor_semana ? `${s.media_humor_semana}/5` : 'Sem registros'}
+
+## Produtividade
+- **Compromissos na semana:** ${pr.compromissos_semana ?? 0}
+- **Tarefas concluídas:** ${pr.tarefas_concluidas ?? 0}
+- **Tarefas pendentes:** ${pr.tarefas_pendentes ?? 0}
+
+## Síntese do Bastian
+${destaques || '- Semana concluída.'}
+`;
 };

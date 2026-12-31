@@ -7,15 +7,16 @@ import { useInboxStore } from '../store/useInboxStore';
 import { useKanbanStore } from '../store/useKanbanStore';
 import { useUiStore } from '../store/useUiStore';
 import { useStageStore } from '../store/useStageStore';
+import { useBudgetStore } from '../store/useBudgetStore';
 import { useFinanceMetrics } from '../hooks/useFinanceMetrics';
 import { normalizeDateISO } from '../utils/financeUtils';
-import { gerarInsightsCruzados, montarBriefingDoDia } from '../services/bastian/briefingEngine';
+import { gerarInsightsCruzados, montarBriefingDoDia, montarRevisaoSemanal } from '../services/bastian/briefingEngine';
 import { 
   Wallet, Dumbbell, Calendar as CalendarIcon, TrendingUp, TrendingDown, 
   ChevronLeft, ChevronRight, Calendar, Target, CheckSquare, Clock, 
   BarChart3, LayoutGrid, Sparkles, Eye, EyeOff, PiggyBank, Plus, 
   AlertCircle, AlertTriangle, CheckCircle2, Layers, Radar, Loader2,
-  MessageSquareText
+  MessageSquareText, CalendarRange
 } from 'lucide-react';
 import { 
   ComposedChart, Line, Bar, XAxis, YAxis, CartesianGrid, 
@@ -71,6 +72,7 @@ export default function Dashboard() {
   const { agendaItems, fetchAgendaItems } = useAgendaStore();
   const { inboxTasks, fetchInboxTasks, addInboxTask, toggleInboxTask } = useInboxStore();
   const { tasks: kanbanTasks, fetchKanbanTasks } = useKanbanStore();
+  const budgets = useBudgetStore((s) => s.budgets);
   const openStage = useStageStore((s) => s.openStage);
   const openChatDrawer = useUiStore((s) => s.openChatDrawer);
 
@@ -89,8 +91,8 @@ export default function Dashboard() {
   const [quickTaskTitle, setQuickTaskTitle] = useState('');
 
   const insightsProativos = useMemo(
-    () => gerarInsightsCruzados({ transactions, agendaItems, inboxTasks, healthLogs, fichasTreino }),
-    [transactions, agendaItems, inboxTasks, healthLogs, fichasTreino]
+    () => gerarInsightsCruzados({ transactions, agendaItems, inboxTasks, healthLogs, fichasTreino, budgets }),
+    [transactions, agendaItems, inboxTasks, healthLogs, fichasTreino, budgets]
   );
 
   const handleAbrirBriefing = async () => {
@@ -102,6 +104,11 @@ export default function Dashboard() {
     } finally {
       setBriefingLoading(false);
     }
+  };
+
+  const handleAbrirRevisaoSemanal = () => {
+    const revisao = montarRevisaoSemanal({ transactions, agendaItems, inboxTasks, healthLogs });
+    openStage('weekly_review', revisao, 'Revisão Semanal');
   };
 
   useEffect(() => {
@@ -368,6 +375,16 @@ export default function Dashboard() {
           >
             {briefingLoading ? <Loader2 size={16} className="animate-spin text-cyan-300" /> : <Radar size={16} className="text-cyan-300" />}
             <span>Briefing</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleAbrirRevisaoSemanal}
+            title="Abrir Revisão Semanal Executiva (últimos 7 dias vs semana anterior)"
+            className="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl text-xs sm:text-sm font-bold bg-white/5 hover:bg-indigo-500/20 text-indigo-200 border border-white/10 hover:border-indigo-400/35 transition-all shadow-lg shrink-0"
+          >
+            <CalendarRange size={15} className="text-indigo-300" />
+            <span>Semana</span>
           </button>
 
           <button
