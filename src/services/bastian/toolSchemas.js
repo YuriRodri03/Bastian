@@ -271,10 +271,32 @@ export const BASTIAN_TOOL_DECLARATIONS = [
   {
     name: 'gerar_revisao_semanal',
     description:
-      'Gera e exibe no Stage a Revisão Executiva dos últimos 7 dias comparando gastos, receitas, treinos, sono médio e tarefas concluídas com a semana anterior.',
+      'Gera e exibe no Stage a Revisão Executiva dos últimos 7 dias comparando gastos, receitas, treinos, sono médio, Deep Work e tarefas concluídas com a semana anterior.',
     parameters: {
       type: 'OBJECT',
       properties: {}
+    }
+  },
+
+  // FERRAMENTA 10: HÁBITOS DIÁRIOS
+  {
+    name: 'gerenciar_habito',
+    description:
+      'Marca ou desmarca um hábito diário de hoje (ex.: beber água, remédio, leitura, estudo), cria um novo hábito ou remove um hábito existente.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        acao: {
+          type: 'STRING',
+          enum: ['marcar', 'desmarcar', 'criar', 'deletar'],
+          description: 'Ação sobre o hábito.'
+        },
+        nome: {
+          type: 'STRING',
+          description: "Nome ou palavra-chave do hábito (ex: 'água', 'leitura', 'remédio')."
+        }
+      },
+      required: ['acao', 'nome']
     }
   }
 ];

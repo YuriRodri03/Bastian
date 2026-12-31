@@ -5,6 +5,7 @@ import { useInboxStore } from '../../store/useInboxStore';
 import { useFitnessStore } from '../../store/useFitnessStore';
 import { useMemoryStore } from '../../store/useMemoryStore';
 import { useBudgetStore, computeBudgetProgress } from '../../store/useBudgetStore';
+import { usePomodoroStore, getWeekFocusMinutes, summarizeFocusByTag } from '../../store/usePomodoroStore';
 import { getLocalTodayISO } from '../../store/storeHelpers';
 import {
   CATEGORIA_APORTE,
@@ -438,6 +439,12 @@ export const montarRevisaoSemanal = ({
   const tarefasConcluidas = inboxTasks.filter((t) => t.completed && (!t.date || (t.date >= inicioSemana && t.date <= todayISO))).length;
   const tarefasPendentes = inboxTasks.filter((t) => !t.completed).length;
 
+  const focusSessions = usePomodoroStore.getState().focusSessions || [];
+  const deepWorkMinutos = getWeekFocusMinutes(focusSessions, todayISO);
+  const deepWorkHoras = Number((deepWorkMinutos / 60).toFixed(1));
+  const focoTags = summarizeFocusByTag(focusSessions, inicioSemana, todayISO);
+  const focoPrincipal = focoTags[0] || null;
+
   const destaques = [];
   if (variacaoDespesasPct !== null) {
     destaques.push(
@@ -453,6 +460,11 @@ export const montarRevisaoSemanal = ({
       ? `Meta semanal batida com ${treinosSemana} treinos concluídos nos últimos 7 dias.`
       : `Foram ${treinosSemana} de 4 treinos na semana — vale travar horários na agenda para a próxima.`
   );
+  if (deepWorkMinutos > 0) {
+    destaques.push(
+      `Deep Work acumulado: ${deepWorkHoras}h (${deepWorkMinutos} min)${focoPrincipal ? `, com destaque para ${focoPrincipal.tag}` : ''}.`
+    );
+  }
   if (mediaSono !== null) {
     destaques.push(
       mediaSono >= 7
@@ -480,7 +492,10 @@ export const montarRevisaoSemanal = ({
     produtividade: {
       compromissos_semana: compromissosSemana,
       tarefas_concluidas: tarefasConcluidas,
-      tarefas_pendentes: tarefasPendentes
+      tarefas_pendentes: tarefasPendentes,
+      deep_work_minutos: deepWorkMinutos,
+      deep_work_horas: deepWorkHoras,
+      foco_principal: focoPrincipal
     },
     destaques
   };
@@ -510,7 +525,8 @@ ${cats || '- Sem despesas registradas no período.'}
 - **Média de sono:** ${s.media_sono_semana ? `${s.media_sono_semana}h` : 'Sem registros'}
 - **Média de humor:** ${s.media_humor_semana ? `${s.media_humor_semana}/5` : 'Sem registros'}
 
-## Produtividade
+## Produtividade & Deep Work
+- **Deep Work (Pomodoro):** ${pr.deep_work_horas ?? 0}h (${pr.deep_work_minutos ?? 0} min)
 - **Compromissos na semana:** ${pr.compromissos_semana ?? 0}
 - **Tarefas concluídas:** ${pr.tarefas_concluidas ?? 0}
 - **Tarefas pendentes:** ${pr.tarefas_pendentes ?? 0}

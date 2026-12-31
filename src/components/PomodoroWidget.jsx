@@ -1,13 +1,22 @@
-import React, { useState } from 'react';
-import { usePomodoroStore, formatPomodoroTime } from '../store/usePomodoroStore';
+import React, { useMemo, useState } from 'react';
+import {
+  usePomodoroStore,
+  formatPomodoroTime,
+  FOCUS_TAGS,
+  getTodayFocusMinutes,
+  getWeekFocusMinutes,
+  getFocusStreakDays
+} from '../store/usePomodoroStore';
 import {
   Timer, Play, Pause, RotateCcw, Volume2, VolumeX,
-  PictureInPicture2, Flame
+  PictureInPicture2, Flame, Clock
 } from 'lucide-react';
 
 export default function PomodoroWidget() {
   const {
     pomodoroMode,
+    focusTag,
+    focusSessions,
     timeLeft,
     isRunning,
     completedCycles,
@@ -17,6 +26,7 @@ export default function PomodoroWidget() {
     switchMode,
     resetTimer,
     setCustomDuration,
+    setFocusTag,
     toggleSound,
     setFloatingPinned,
     getCurrentModeDuration
@@ -26,6 +36,10 @@ export default function PomodoroWidget() {
   const [isEditing, setIsEditing] = useState(false);
   const [editMins, setEditMins] = useState('25');
   const [editSecs, setEditSecs] = useState('00');
+
+  const todayMins = useMemo(() => getTodayFocusMinutes(focusSessions), [focusSessions]);
+  const weekMins = useMemo(() => getWeekFocusMinutes(focusSessions), [focusSessions]);
+  const streakDays = useMemo(() => getFocusStreakDays(focusSessions), [focusSessions]);
 
   const totalDuration = getCurrentModeDuration();
   const progressPercent = totalDuration > 0 
@@ -79,7 +93,7 @@ export default function PomodoroWidget() {
       <div className="w-full flex items-center justify-between mb-4 pb-3 border-b border-white/10">
         <div className="flex items-center gap-2">
           <Timer size={17} className="text-indigo-400" />
-          <h2 className="text-sm font-bold text-white tracking-wide">Timer Pomodoro</h2>
+          <h2 className="text-sm font-bold text-white tracking-wide">Timer Pomodoro · Deep Work</h2>
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -115,7 +129,7 @@ export default function PomodoroWidget() {
       </div>
 
       {/* Seletor de Modos */}
-      <div className="grid grid-cols-3 gap-1.5 w-full mb-5 bg-black/40 p-1 rounded-xl border border-white/10">
+      <div className="grid grid-cols-3 gap-1.5 w-full mb-3.5 bg-black/40 p-1 rounded-xl border border-white/10">
         {[
           { id: 'foco', label: 'Foco' },
           { id: 'pausa_curta', label: 'Pausa Curta' },
@@ -138,6 +152,26 @@ export default function PomodoroWidget() {
           </button>
         ))}
       </div>
+
+      {/* Tags de Foco (Deep Work) */}
+      {pomodoroMode === 'foco' && (
+        <div className="flex flex-wrap items-center justify-center gap-1.5 w-full mb-4">
+          {FOCUS_TAGS.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              onClick={() => setFocusTag(tag)}
+              className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold border transition-colors ${
+                focusTag === tag
+                  ? 'bg-cyan-500/20 border-cyan-400/40 text-cyan-200'
+                  : 'bg-black/25 border-white/5 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {tag}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Visor do Relógio (Clicável para Editar) */}
       <div className="h-[74px] flex items-center justify-center mb-5 w-full">
@@ -216,6 +250,28 @@ export default function PomodoroWidget() {
         >
           <RotateCcw size={16} />
         </button>
+      </div>
+
+      {/* Resumo Deep Work persistente */}
+      <div className="w-full mt-4 pt-3 border-t border-white/10 grid grid-cols-3 gap-2 text-center">
+        <div className="bg-black/25 rounded-xl py-1.5 px-2 border border-white/5">
+          <div className="text-[10px] text-slate-400 flex items-center justify-center gap-1">
+            <Clock size={10} className="text-cyan-400" /> Hoje
+          </div>
+          <div className="font-mono text-xs font-bold text-white mt-0.5">{todayMins} min</div>
+        </div>
+        <div className="bg-black/25 rounded-xl py-1.5 px-2 border border-white/5">
+          <div className="text-[10px] text-slate-400">7 dias</div>
+          <div className="font-mono text-xs font-bold text-indigo-300 mt-0.5">
+            {(weekMins / 60).toFixed(1)}h
+          </div>
+        </div>
+        <div className="bg-black/25 rounded-xl py-1.5 px-2 border border-white/5">
+          <div className="text-[10px] text-slate-400">Streak</div>
+          <div className="font-mono text-xs font-bold text-amber-300 mt-0.5">
+            {streakDays} {streakDays === 1 ? 'dia' : 'dias'}
+          </div>
+        </div>
       </div>
     </div>
   );

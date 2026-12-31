@@ -101,10 +101,13 @@ export default function WeeklyReviewView({ data, onNavigate }) {
 
         <div className="bg-black/30 border border-white/10 rounded-xl p-3 space-y-1">
           <div className="flex items-center gap-1 text-[10px] font-bold uppercase text-purple-300">
-            <CheckSquare size={12} /> Execução
+            <CheckSquare size={12} /> Execução &amp; Foco
           </div>
           <div className="font-mono text-base font-bold text-white">
             {prod.tarefas_concluidas ?? 0} <span className="text-xs text-slate-400">feitas</span>
+            {prod.deep_work_horas > 0 && (
+              <span className="text-xs text-cyan-300 ml-1.5">· {prod.deep_work_horas}h foco</span>
+            )}
           </div>
           <p className="text-[10px] text-slate-400">
             {prod.tarefas_pendentes ?? 0} pendentes · {prod.compromissos_semana ?? 0} eventos

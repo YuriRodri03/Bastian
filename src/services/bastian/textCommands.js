@@ -49,6 +49,16 @@ export const parseTextCommand = (rawInput = '') => {
     };
   }
 
+  // 0b. Hábitos diários ("habito água" / "marcar habito leitura")
+  if (['habito', 'habitos'].includes(head) && rest) {
+    return {
+      kind: 'tool',
+      toolName: 'gerenciar_habito',
+      args: { acao: 'marcar', nome: rest },
+      label: `Marcar hábito "${rest}" como feito hoje`
+    };
+  }
+
   // 1. Consulta rápida de resumo / saldo
   if (['resumo', 'saldo', 'financas', 'extrato'].includes(head) && !rest) {
     return {

@@ -1,10 +1,85 @@
 import { create } from 'zustand';
 
+const getLocalTodayISO = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const POMODORO_SESSIONS_KEY = 'bastian:pomodoro_sessions';
+const MAX_SESSIONS = 400;
+
+export const FOCUS_TAGS = ['Mestrado', 'Código', 'Estudo', 'Leitura', 'Geral'];
+
 export const formatPomodoroTime = (seconds) => {
   const safe = Math.max(0, Number(seconds) || 0);
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
   return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+};
+
+const readSessions = () => {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(POMODORO_SESSIONS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeSessions = (sessions) => {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(POMODORO_SESSIONS_KEY, JSON.stringify((sessions || []).slice(-MAX_SESSIONS)));
+  } catch {
+    /* storage indisponível */
+  }
+};
+
+const shiftDaysISO = (iso, deltaDays) => {
+  const [y, m, d] = String(iso).split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + deltaDays);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+};
+
+export const getTodayFocusMinutes = (sessions = [], todayISO = getLocalTodayISO()) =>
+  (sessions || [])
+    .filter((s) => s.date === todayISO)
+    .reduce((acc, s) => acc + (Number(s.minutes) || 0), 0);
+
+export const getWeekFocusMinutes = (sessions = [], todayISO = getLocalTodayISO()) => {
+  const inicio = shiftDaysISO(todayISO, -6);
+  return (sessions || [])
+    .filter((s) => s.date >= inicio && s.date <= todayISO)
+    .reduce((acc, s) => acc + (Number(s.minutes) || 0), 0);
+};
+
+export const getFocusStreakDays = (sessions = [], todayISO = getLocalTodayISO()) => {
+  const dates = new Set((sessions || []).filter((s) => (Number(s.minutes) || 0) > 0).map((s) => s.date));
+  if (dates.size === 0) return 0;
+  let cursor = dates.has(todayISO) ? todayISO : shiftDaysISO(todayISO, -1);
+  if (!dates.has(cursor)) return 0;
+  let streak = 0;
+  while (dates.has(cursor)) {
+    streak += 1;
+    cursor = shiftDaysISO(cursor, -1);
+  }
+  return streak;
+};
+
+export const summarizeFocusByTag = (sessions = [], fromISO = '', toISO = '') => {
+  const map = {};
+  (sessions || []).forEach((s) => {
+    if (fromISO && s.date < fromISO) return;
+    if (toISO && s.date > toISO) return;
+    const tag = s.tag || 'Geral';
+    map[tag] = (map[tag] || 0) + (Number(s.minutes) || 0);
+  });
+  return Object.entries(map)
+    .map(([tag, minutes]) => ({ tag, minutes }))
+    .sort((a, b) => b.minutes - a.minutes);
 };
 
 let toastTimer = null;
@@ -42,8 +117,13 @@ const playNotificationSound = () => {
   }
 };
 
+const initialSessions = readSessions();
+const initialTodayCycles = initialSessions.filter((s) => s.date === getLocalTodayISO()).length;
+
 export const usePomodoroStore = create((set, get) => ({
   pomodoroMode: 'foco', // 'foco' | 'pausa_curta' | 'pausa_longa'
+  focusTag: 'Geral',
+  focusSessions: initialSessions,
   focusTime: 25 * 60,
   shortBreakTime: 5 * 60,
   longBreakTime: 15 * 60,
@@ -51,7 +131,7 @@ export const usePomodoroStore = create((set, get) => ({
   timeLeft: 25 * 60,
   isRunning: false,
   targetEndTime: null, // Timestamp exato para não atrasar em background
-  completedCycles: 0,
+  completedCycles: initialTodayCycles,
   soundEnabled: true,
 
   // Controle da pílula flutuante e Toast
@@ -66,6 +146,15 @@ export const usePomodoroStore = create((set, get) => ({
     }, 4500);
   },
 
+  setFocusTag: (tag) => set({ focusTag: String(tag || 'Geral').trim() || 'Geral' }),
+  setFocusSessions: (sessions) => {
+    const safe = Array.isArray(sessions) ? sessions.slice(-MAX_SESSIONS) : [];
+    writeSessions(safe);
+    set({
+      focusSessions: safe,
+      completedCycles: safe.filter((s) => s.date === getLocalTodayISO()).length
+    });
+  },
   toggleSound: () => set((state) => ({ soundEnabled: !state.soundEnabled })),
   setFloatingPinned: (val) => set({ isFloatingPinned: val }),
 
@@ -131,7 +220,17 @@ export const usePomodoroStore = create((set, get) => ({
 
   // Chamado a cada segundo pelo controlador global
   tick: () => {
-    const { isRunning, targetEndTime, pomodoroMode, completedCycles, soundEnabled, showToast } = get();
+    const {
+      isRunning,
+      targetEndTime,
+      pomodoroMode,
+      completedCycles,
+      soundEnabled,
+      showToast,
+      focusTime,
+      focusTag,
+      focusSessions
+    } = get();
     if (!isRunning || !targetEndTime) return;
 
     const remaining = Math.max(0, Math.round((targetEndTime - Date.now()) / 1000));
@@ -147,18 +246,29 @@ export const usePomodoroStore = create((set, get) => ({
         const nextMode = nextCycles % 4 === 0 ? 'pausa_longa' : 'pausa_curta';
         const nextDuration = nextMode === 'pausa_longa' ? get().longBreakTime : get().shortBreakTime;
 
+        const sessionEntry = {
+          id: `pom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+          date: getLocalTodayISO(),
+          minutes: Math.max(1, Math.round(focusTime / 60)),
+          tag: focusTag || 'Geral',
+          completedAt: new Date().toISOString()
+        };
+        const nextSessions = [...(focusSessions || []), sessionEntry].slice(-MAX_SESSIONS);
+        writeSessions(nextSessions);
+
         set({
           isRunning: false,
           targetEndTime: null,
           completedCycles: nextCycles,
+          focusSessions: nextSessions,
           pomodoroMode: nextMode,
           timeLeft: nextDuration
         });
 
         showToast(
           nextMode === 'pausa_longa'
-            ? `Ciclo #${nextCycles} concluído! Hora de uma Pausa Longa.`
-            : `Foco #${nextCycles} concluído! Hora de uma Pausa Curta.`
+            ? `Ciclo #${nextCycles} (${sessionEntry.minutes}m · ${sessionEntry.tag}) concluído! Hora de uma Pausa Longa.`
+            : `Foco #${nextCycles} (${sessionEntry.minutes}m · ${sessionEntry.tag}) concluído! Hora de uma Pausa Curta.`
         );
       } else {
         set({

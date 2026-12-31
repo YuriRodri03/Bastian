@@ -27,6 +27,7 @@ import StatCard from '../components/StatCard';
 import PomodoroWidget from '../components/PomodoroWidget';
 import WeightChart from '../components/WeightChart';
 import ActivityFeed from '../components/ActivityFeed';
+import HabitTrackerWidget from '../components/HabitTrackerWidget';
 
 // Formatador compacto para os eixos do gráfico
 const formatCompactCurrency = (value) => {
@@ -843,6 +844,8 @@ export default function Dashboard() {
               </div>
             )}
           </div>
+
+          <HabitTrackerWidget />
 
           <ActivityFeed atividades={ultimasAtividades} />
         </div>

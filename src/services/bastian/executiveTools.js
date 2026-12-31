@@ -7,6 +7,7 @@ import { useFitnessStore } from '../../store/useFitnessStore';
 import { useStageStore } from '../../store/useStageStore';
 import { usePomodoroStore, formatPomodoroTime } from '../../store/usePomodoroStore';
 import { useMemoryStore } from '../../store/useMemoryStore';
+import { useHabitStore, getHabitStreak } from '../../store/useHabitStore';
 import { useUiStore } from '../../store/useUiStore';
 import { getLocalTodayISO } from '../../store/storeHelpers';
 import { buscarNaWebComGemini } from '../webSearchService';
@@ -41,7 +42,8 @@ export const MUTACOES = new Set([
   'gerenciar_ficha_treino',
   'memorizar_fato',
   'esquecer_fato',
-  'controlar_sistema'
+  'controlar_sistema',
+  'gerenciar_habito'
 ]);
 
 /* ================================================================== */
@@ -826,6 +828,49 @@ export const executarFerramenta = async (name, args, ctx) => {
       return memorizarFato(args, ctx);
     case 'esquecer_fato':
       return esquecerFato(args, ctx);
+    case 'gerenciar_habito': {
+      const acao = norm(args?.acao || 'marcar');
+      const nome = String(args?.nome || '').trim();
+      if (!nome) return { status: 'erro', mensagem: 'Informe o nome do hábito.' };
+      const store = useHabitStore.getState();
+      const hoje = getLocalTodayISO();
+
+      if (acao === 'criar') {
+        const created = store.addHabit({ name: nome });
+        ctx.exibirMensagem(`🔥 Hábito criado: ${created.name}`);
+        return { status: 'sucesso', habito: created };
+      }
+
+      let target = store.findHabitByQuery(nome);
+      if (acao === 'marcar') {
+        if (!target) {
+          target = store.addHabit({ name: nome });
+        }
+        store.toggleHabitDay(target.id, hoje, true);
+        const updated = useHabitStore.getState().habits.find((h) => h.id === target.id) || target;
+        const streak = getHabitStreak(updated, hoje);
+        ctx.exibirMensagem(`✅ Hábito "${updated.name}" marcado hoje (${streak}d seguidos)!`);
+        return { status: 'sucesso', habito: updated.name, streak_dias: streak };
+      }
+
+      if (!target) {
+        return { status: 'erro', mensagem: `Hábito "${nome}" não encontrado.` };
+      }
+
+      if (acao === 'desmarcar') {
+        store.toggleHabitDay(target.id, hoje, false);
+        ctx.exibirMensagem(`↩️ Hábito "${target.name}" desmarcado hoje.`);
+        return { status: 'sucesso', habito: target.name };
+      }
+
+      if (acao === 'deletar') {
+        store.deleteHabit(target.id);
+        ctx.exibirMensagem(`🗑️ Hábito "${target.name}" removido.`);
+        return { status: 'sucesso', removido: target.name };
+      }
+
+      return { status: 'erro', mensagem: `Ação de hábito inválida: ${acao}` };
+    }
     default:
       return { status: 'erro', mensagem: `Ferramenta desconhecida: ${name}` };
   }
