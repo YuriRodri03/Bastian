@@ -3,7 +3,8 @@
 // Mantém a GEMINI_API_KEY protegida no servidor e exige usuário autenticado no Supabase.
 import { createClient } from '@supabase/supabase-js';
 
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen'];
 const TIMEOUT_MS = 28000;
 const MAX_TURNS = 24;
 
@@ -16,15 +17,20 @@ export const parseGeminiCandidate = (data) => {
   const functionCalls = [];
 
   parts.forEach((part, idx) => {
-    if (typeof part?.text === 'string' && part.text.trim()) {
+    if (typeof part?.text === 'string' && part.text.trim() && !part.thought) {
       textParts.push(part.text);
     }
     if (part?.functionCall?.name) {
-      functionCalls.push({
-        id: part.functionCall.id || `call-${idx}`,
+      const rawId = typeof part.functionCall.id === 'string' && part.functionCall.id ? part.functionCall.id : null;
+      const entry = {
+        id: rawId || `call-${idx}`,
         name: part.functionCall.name,
         args: part.functionCall.args || {}
-      });
+      };
+      if (rawId) {
+        entry.rawId = rawId;
+      }
+      functionCalls.push(entry);
     }
   });
 
@@ -33,6 +39,60 @@ export const parseGeminiCandidate = (data) => {
     functionCalls,
     modelContent
   };
+};
+
+export const formatGeminiError = (status, rawText = '', model = DEFAULT_MODEL) => {
+  let apiMessage = '';
+  let apiStatus = '';
+  try {
+    const parsed = JSON.parse(rawText);
+    apiMessage = String(parsed?.error?.message || '').trim();
+    apiStatus = String(parsed?.error?.status || '').trim();
+  } catch {
+    apiMessage = String(rawText || '').trim();
+  }
+
+  const lower = `${apiStatus} ${apiMessage}`.toLowerCase();
+
+  if (status === 401 || lower.includes('api_key_invalid') || lower.includes('api key not valid')) {
+    return 'A chave GEMINI_API_KEY configurada na Vercel é inválida. Verifique e faça um novo deploy.';
+  }
+  if (status === 403 || apiStatus === 'PERMISSION_DENIED') {
+    return 'A chave GEMINI_API_KEY não tem permissão para acessar a Gemini API neste projeto.';
+  }
+  if (status === 404 || apiStatus === 'NOT_FOUND') {
+    return `Modelo Gemini (${model}) indisponível na API. Configure GEMINI_CHAT_MODEL ou tente novamente.`;
+  }
+
+  const detalheCurto = apiMessage ? ` (${apiMessage.slice(0, 140)})` : '';
+  return `Falha ao consultar o cérebro IA [HTTP ${status}]${detalheCurto}`;
+};
+
+const buildModelCandidates = (envModel) => {
+  const configured = String(envModel || '').trim();
+  const list = configured ? [configured, ...FALLBACK_MODELS] : [...FALLBACK_MODELS];
+  return [...new Set(list.filter(Boolean))];
+};
+
+const requestGeminiModel = async ({ model, apiKey, payload }) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    return await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
+        body: JSON.stringify(payload)
+      }
+    );
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 export default async function handler(req, res) {
@@ -68,7 +128,7 @@ export default async function handler(req, res) {
     }
 
     // 2. Valida chave Gemini no servidor
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
     if (!apiKey) {
       return res.status(200).json({
         status: 'missing_api_key',
@@ -103,14 +163,7 @@ export default async function handler(req, res) {
       });
     }
 
-    const model = process.env.GEMINI_CHAT_MODEL || DEFAULT_MODEL;
-    const payload = {
-      contents,
-      generationConfig: {
-        temperature: 0.35
-      }
-    };
-
+    const payload = { contents };
     if (systemInstruction) {
       payload.systemInstruction = { parts: [{ text: systemInstruction }] };
     }
@@ -118,24 +171,26 @@ export default async function handler(req, res) {
       payload.tools = [{ functionDeclarations }];
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-    let geminiRes;
-    try {
-      geminiRes = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: 'POST',
-          signal: controller.signal,
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey
-          },
-          body: JSON.stringify(payload)
-        }
-      );
-    } finally {
-      clearTimeout(timer);
+    const candidates = buildModelCandidates(process.env.GEMINI_CHAT_MODEL);
+    let geminiRes = null;
+    let activeModel = candidates[0];
+    let lastErrText = '';
+
+    for (let i = 0; i < candidates.length; i++) {
+      activeModel = candidates[i];
+      geminiRes = await requestGeminiModel({ model: activeModel, apiKey, payload });
+
+      if (geminiRes.ok || geminiRes.status === 429) {
+        break;
+      }
+
+      lastErrText = await geminiRes.text().catch(() => '');
+      console.error(`[Bastian Chat API] Gemini erro (${activeModel}):`, geminiRes.status, lastErrText.slice(0, 400));
+
+      // Apenas 404 (modelo indisponível/descontinuado) justifica tentar o próximo modelo de fallback
+      if (geminiRes.status !== 404) {
+        break;
+      }
     }
 
     if (geminiRes.status === 429) {
@@ -146,11 +201,9 @@ export default async function handler(req, res) {
     }
 
     if (!geminiRes.ok) {
-      const errText = await geminiRes.text().catch(() => '');
-      console.error('[Bastian Chat API] Gemini erro:', geminiRes.status, errText.slice(0, 400));
       return res.status(200).json({
         status: 'erro',
-        mensagem: 'Falha ao consultar o cérebro IA neste momento.'
+        mensagem: formatGeminiError(geminiRes.status, lastErrText, activeModel)
       });
     }
 
@@ -159,6 +212,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       status: 'sucesso',
+      model: activeModel,
       text: parsed.text,
       functionCalls: parsed.functionCalls,
       modelContent: parsed.modelContent

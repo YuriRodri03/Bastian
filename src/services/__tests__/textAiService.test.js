@@ -25,14 +25,17 @@ describe('Jarvis 3 — Cérebro IA por Texto (textAiService)', () => {
     useMemoryStore.setState({ storageMode: 'local' });
   });
 
-  it('converte histórico de UI para formato Gemini preservando papéis', () => {
+  it('converte histórico de UI para formato Gemini preservando papéis e ignorando avisos de erro', () => {
     const out = buildGeminiHistory([
+      { role: 'assistant', text: 'Mensagem inicial órfã' },
       { role: 'user', text: 'Oi Bastian' },
-      { role: 'assistant', text: 'Pois não, senhor.' },
+      { role: 'assistant', text: 'Falha ao consultar o cérebro IA.', status: 'erro' },
+      { role: 'user', text: 'Tenta de novo' },
+      { role: 'assistant', text: 'Pois não, senhor.', status: 'sucesso' },
       { role: 'user', text: '   ' }
     ]);
     expect(out).toEqual([
-      { role: 'user', parts: [{ text: 'Oi Bastian' }] },
+      { role: 'user', parts: [{ text: 'Oi Bastian' }, { text: 'Tenta de novo' }] },
       { role: 'model', parts: [{ text: 'Pois não, senhor.' }] }
     ]);
   });
