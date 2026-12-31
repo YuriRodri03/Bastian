@@ -37,6 +37,13 @@ import { abrirStageWeb, buscarFontesVisuais, buscarNaWeb } from './webSources';
 import { gerarInsightsCruzados, montarBriefingDoDia, montarRevisaoSemanal } from './briefingEngine';
 import { executeProtocol } from './protocolEngine';
 import { simularCompraParcelada, simularInvestimento } from './scenarioSimulator';
+import {
+  isDesktopApp,
+  setDesktopAlwaysOnTop,
+  toggleDesktopAlwaysOnTop,
+  hideDesktopToTray,
+  openDesktopLocalApp
+} from '../desktopBridge';
 
 const RESERVA_MINIMA = 300; // colchão mantido na sugestão de reserva
 const vazio = (v) => !v || v.length === 0;
@@ -198,6 +205,7 @@ export const gerarRelatorioExecutivo = () => {
     sistema: {
       modo_privacidade_valores: useUiStore.getState().privacyMode,
       tela_atual: useUiStore.getState().activeScreenContext,
+      desktop_nativo: isDesktopApp(),
       pomodoro: {
         modo: usePomodoroStore.getState().pomodoroMode,
         rodando: usePomodoroStore.getState().isRunning,
@@ -607,7 +615,7 @@ const MODOS_POMODORO = {
   longa: 'pausa_longa'
 };
 
-const controlarSistema = (args, { exibirMensagem }) => {
+const controlarSistema = async (args, { exibirMensagem }) => {
   const acao = norm(args.acao);
 
   switch (acao) {
@@ -727,6 +735,32 @@ const controlarSistema = (args, { exibirMensagem }) => {
         acao: 'diagnostico_aberto',
         eventos_telemetria: useTelemetryStore.getState().events.length
       };
+    }
+
+    case 'sempre_no_topo': {
+      if (!isDesktopApp()) {
+        return {
+          status: 'erro',
+          mensagem: 'O modo Sempre no Topo nativo está disponível no Bastian Desktop (Windows). No navegador, use a Janela Flutuante (PiP).'
+        };
+      }
+      const ativo =
+        typeof args.ativar === 'boolean'
+          ? await setDesktopAlwaysOnTop(args.ativar)
+          : await toggleDesktopAlwaysOnTop();
+      exibirMensagem(ativo ? '📌 Janela fixada sempre no topo.' : '📌 Janela desafixada do topo.');
+      return { status: 'sucesso', acao: 'sempre_no_topo', sempre_no_topo: ativo };
+    }
+
+    case 'minimizar_bandeja': {
+      if (!isDesktopApp()) {
+        return {
+          status: 'erro',
+          mensagem: 'Ocultar na bandeja está disponível apenas no Bastian Desktop (Windows).'
+        };
+      }
+      await hideDesktopToTray();
+      return { status: 'sucesso', acao: 'minimizado_bandeja' };
     }
 
     default:
@@ -961,6 +995,22 @@ const executarFerramentaInterna = async (name, args, ctx) => {
         nova_sobra_mensal: sim.novaSobraMensal,
         menor_saldo_projetado: sim.menorSaldoSimulado,
         metas_impactadas: sim.metasImpactadas
+      };
+    }
+    case 'abrir_app_pc': {
+      if (!isDesktopApp()) {
+        return {
+          status: 'erro',
+          mensagem: 'Abrir aplicativos do computador exige o app Bastian Desktop (Windows).'
+        };
+      }
+      const { key, label } = await openDesktopLocalApp(args?.app);
+      ctx.exibirMensagem(`🖥️ Abrindo ${label}...`);
+      return {
+        status: 'sucesso',
+        acao: 'app_local_aberto',
+        app: key,
+        nome: label
       };
     }
     default:

@@ -181,7 +181,9 @@ export const BASTIAN_TOOL_DECLARATIONS = [
             'abrir_memorias',
             'abrir_hud',
             'fechar_hud',
-            'abrir_diagnostico'
+            'abrir_diagnostico',
+            'sempre_no_topo',
+            'minimizar_bandeja'
           ],
           description: 'Ação de controle do sistema.'
         },
@@ -368,6 +370,23 @@ export const BASTIAN_TOOL_DECLARATIONS = [
         }
       },
       required: ['tipo']
+    }
+  },
+
+  // FERRAMENTA 13: ABRIR APLICATIVO LOCAL NO PC (BASTIAN DESKTOP / TAURI)
+  {
+    name: 'abrir_app_pc',
+    description:
+      'Abre um aplicativo autorizado no computador Windows do usuário quando o Bastian está rodando no app Desktop nativo (Tauri). Apps aceitos: vscode, spotify, discord, whatsapp, calculator, notepad, explorer, terminal, settings, clock, calendar, edge, notion, obsidian.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        app: {
+          type: 'STRING',
+          description: 'Nome ou identificador do aplicativo local (ex.: "spotify", "vscode", "calculadora", "terminal", "whatsapp").'
+        }
+      },
+      required: ['app']
     }
   }
 ];

@@ -22,6 +22,7 @@ import { sincronizarPushSeJaPermitido } from './services/pushService';
 import { iniciarRealtimeSync } from './services/realtimeSync';
 import { startPreferencesSync, hydratePreferencesFromCloud } from './services/preferencesSync';
 import { executeProtocol } from './services/bastian/protocolEngine';
+import { subscribeDesktopActions } from './services/desktopBridge';
 
 // IMPORTS DOS COMPONENTES GLOBAIS E PÁGINAS (CODE-SPLITTING)
 import Login from './pages/Login';
@@ -187,6 +188,26 @@ function SystemNavigationBridge() {
       window.history.replaceState({}, '', location.pathname);
     }
   }, [location.pathname, location.search]);
+
+  // Escuta comandos vindos da Bandeja do Windows e Atalhos Globais do Bastian Desktop (Tauri)
+  useEffect(() => {
+    return subscribeDesktopActions((action) => {
+      if (action === 'voice') {
+        window.dispatchEvent(new CustomEvent('bastian:start-voice'));
+      } else if (action === 'hud') {
+        useUiStore.getState().toggleHudMode();
+      } else if (action.startsWith('protocol:')) {
+        const protocol = action.slice('protocol:'.length);
+        executeProtocol(protocol).then((res) => {
+          if (res?.status === 'sucesso') toast.success(res.mensagem);
+        });
+      } else if (action === 'always_on_top:true') {
+        toast.success('Bastian fixado sempre no topo.');
+      } else if (action === 'always_on_top:false') {
+        toast('Bastian desafixado do topo.', { icon: '📌' });
+      }
+    });
+  }, []);
 
   return null;
 }

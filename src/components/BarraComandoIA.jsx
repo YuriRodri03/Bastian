@@ -42,7 +42,8 @@ const TOOL_TELEMETRY_LABELS = {
   gerenciar_ficha_treino: 'Ajustando ficha de treino...',
   gerenciar_habito: 'Atualizando hábito diário...',
   executar_protocolo: 'Executando protocolo J.A.R.V.I.S....',
-  simular_cenario: 'Rodando simulação preditiva...'
+  simular_cenario: 'Rodando simulação preditiva...',
+  abrir_app_pc: 'Abrindo aplicativo no computador...'
 };
 
 const readWakeWordPref = () => {

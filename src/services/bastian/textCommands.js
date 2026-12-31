@@ -1,5 +1,6 @@
 // src/services/bastian/textCommands.js
 import { norm, parseValor } from './helpers';
+import { resolveLocalAppKey, LOCAL_APP_LABELS } from '../desktopBridge';
 
 /**
  * Interpreta um comando em texto livre digitado no Command Palette (Ctrl+K)
@@ -378,7 +379,45 @@ export const parseTextCommand = (rawInput = '') => {
     };
   }
 
-  // 11. Busca na web via Bastian (Gemini grounding + Stage visual)
+  // 11. Controles nativos do Bastian Desktop (Windows/Tauri)
+  if (
+    fullNorm === 'sempre no topo' ||
+    fullNorm === 'fixar janela' ||
+    fullNorm === 'desafixar janela'
+  ) {
+    return {
+      kind: 'tool',
+      toolName: 'controlar_sistema',
+      args: {
+        acao: 'sempre_no_topo',
+        ...(fullNorm === 'desafixar janela' ? { ativar: false } : {})
+      },
+      label: fullNorm === 'desafixar janela' ? 'Desafixar janela do topo' : 'Alternar Sempre no Topo'
+    };
+  }
+
+  if (fullNorm === 'minimizar para bandeja' || fullNorm === 'ocultar na bandeja' || fullNorm === 'bandeja') {
+    return {
+      kind: 'tool',
+      toolName: 'controlar_sistema',
+      args: { acao: 'minimizar_bandeja' },
+      label: 'Ocultar Bastian na bandeja do Windows'
+    };
+  }
+
+  if (['abrir', 'iniciar', 'executar'].includes(head) && rest) {
+    const appKey = resolveLocalAppKey(rest);
+    if (appKey) {
+      return {
+        kind: 'tool',
+        toolName: 'abrir_app_pc',
+        args: { app: appKey },
+        label: `Abrir ${LOCAL_APP_LABELS[appKey] || rest} no PC`
+      };
+    }
+  }
+
+  // 12. Busca na web via Bastian (Gemini grounding + Stage visual)
   if (['buscar', 'pesquisar', 'web', 'clima', 'dolar', 'selic', 'noticias'].includes(head)) {
     const consulta = ['buscar', 'pesquisar', 'web'].includes(head) ? rest : input;
     if (consulta) {

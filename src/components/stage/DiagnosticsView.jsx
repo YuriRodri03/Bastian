@@ -1,15 +1,16 @@
 // src/components/stage/DiagnosticsView.jsx
 // Painel de Diagnóstico dos Sistemas + Telemetria de Ações do Bastian.
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity, CheckCircle2, AlertCircle, Trash2, Radio, Bell, Calendar,
-  Cloud, PictureInPicture2, Cpu, Volume2
+  Cloud, PictureInPicture2, Cpu, Volume2, Monitor
 } from 'lucide-react';
 import { useTelemetryStore } from '../../store/useTelemetryStore';
 import { useUiStore } from '../../store/useUiStore';
 import { useGoogleCalendarStore } from '../../store/useGoogleCalendarStore';
 import { isWakeWordSupported } from '../../services/wakeWordService';
 import { isDocumentPiPSupported, isPiPOpen } from '../../services/pipService';
+import { isDesktopApp, getDesktopInfo } from '../../services/desktopBridge';
 
 const formatTime = (iso) => {
   try {
@@ -24,6 +25,14 @@ export default function DiagnosticsView() {
   const clearLogs = useTelemetryStore((s) => s.clearLogs);
   const hudSoundEnabled = useUiStore((s) => s.hudSoundEnabled);
   const gcalConnected = useGoogleCalendarStore((s) => Boolean(s.accessToken));
+  const [desktopInfo, setDesktopInfo] = useState(null);
+
+  useEffect(() => {
+    if (!isDesktopApp()) return;
+    getDesktopInfo()
+      .then((info) => setDesktopInfo(info))
+      .catch(() => {});
+  }, []);
 
   const pushPermission =
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
@@ -31,8 +40,17 @@ export default function DiagnosticsView() {
   const wakeOk = isWakeWordSupported();
   const pipSupported = isDocumentPiPSupported();
   const pipActive = isPiPOpen();
+  const desktopActive = isDesktopApp();
 
   const modules = [
+    {
+      name: 'Bastian Desktop (Tauri)',
+      icon: Monitor,
+      status: desktopActive
+        ? `NATIVO${desktopInfo?.activeShortcut ? ` · ${desktopInfo.activeShortcut}` : ''}`
+        : 'WEB / PWA',
+      ok: desktopActive
+    },
     {
       name: 'Núcleo Gemini IA',
       icon: Cpu,

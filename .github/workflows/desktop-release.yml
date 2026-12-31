@@ -1,0 +1,80 @@
+name: Bastian Desktop (Windows Tauri v2)
+
+on:
+  push:
+    tags:
+      - 'desktop-v*'
+  pull_request:
+    paths:
+      - 'src-tauri/**'
+      - '.github/workflows/desktop-release.yml'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publicar instaladores .exe/.msi em um GitHub Release'
+        required: false
+        default: 'true'
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows (x64 NSIS/MSI)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Configurar Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache de compilação Rust
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Instalar dependências frontend e gerar dist
+        run: |
+          npm ci
+          npm run build
+
+      - name: Validar compilação Rust (PR check)
+        if: github.event_name == 'pull_request'
+        working-directory: src-tauri
+        run: cargo check --all-targets
+
+      - name: Compilar instalador Windows (.exe / .msi) e publicar Release
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_release != false)
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: desktop-v__VERSION__
+          releaseName: 'Bastian Desktop v__VERSION__'
+          releaseBody: |
+            ## Bastian Desktop (Windows — Tauri v2)
+
+            Baixe e execute o instalador `.exe` (NSIS) ou `.msi` abaixo.
+            - **Atalho global:** `Alt + Espaço` (ou `Ctrl + Shift + Espaço`) chama/oculta o Bastian de qualquer janela
+            - **Voz instantânea:** `Ctrl + Alt + V`
+            - **Modo HUD (Tela Cheia):** `Ctrl + Alt + H`
+            - **Sempre atualizado:** a interface conecta diretamente em `https://usebastian.vercel.app`, recebendo melhorias da IA e layout automaticamente.
+          releaseDraft: false
+          prerelease: false
+          overwrite: true
+
+      - name: Compilar artefato de teste (workflow_dispatch sem release)
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release == false
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: --bundles nsis
