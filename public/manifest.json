@@ -1,6 +1,7 @@
 {
   "short_name": "Bastian",
-  "name": "Bastian - Assistente Pessoal",
+  "name": "Bastian - Assistente Pessoal J.A.R.V.I.S.",
+  "description": "Centro de Comando pessoal com Finanças, Agenda, Treino, Hábitos e IA por voz e texto.",
   "icons": [
     {
       "src": "/icon-192x192.png",
@@ -16,7 +17,47 @@
     }
   ],
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "theme_color": "#020617",
-  "background_color": "#020617"
+  "background_color": "#020617",
+  "shortcuts": [
+    {
+      "name": "Falar com Bastian",
+      "short_name": "Voz / Chat",
+      "description": "Abrir o Chat Silencioso do Bastian imediatamente",
+      "url": "/?chat=1",
+      "icons": [{ "src": "/icon-192x192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Protocolo Manhã",
+      "short_name": "Manhã",
+      "description": "Abrir Briefing Executivo do Dia",
+      "url": "/?protocol=manha",
+      "icons": [{ "src": "/icon-192x192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Protocolo Foco",
+      "short_name": "Foco",
+      "description": "Iniciar Deep Work com Pomodoro + Privacidade",
+      "url": "/?protocol=foco",
+      "icons": [{ "src": "/icon-192x192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Modo HUD Tela Cheia",
+      "short_name": "Modo HUD",
+      "description": "Abrir painel holográfico de mesa do Bastian",
+      "url": "/?hud=1",
+      "icons": [{ "src": "/icon-192x192.png", "sizes": "192x192" }]
+    }
+  ],
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": {
+      "title": "share_title",
+      "text": "share_text",
+      "url": "share_url"
+    }
+  }
 }

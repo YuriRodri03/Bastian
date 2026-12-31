@@ -298,6 +298,32 @@ export const BASTIAN_TOOL_DECLARATIONS = [
       },
       required: ['acao', 'nome']
     }
+  },
+
+  // FERRAMENTA 11: PROTOCOLOS DE 1 COMANDO (ESTILO J.A.R.V.I.S.)
+  {
+    name: 'executar_protocolo',
+    description:
+      'Dispara um protocolo orquestrado de 1 comando: "manha" (Briefing Executivo completo), "foco" (Deep Work com Pomodoro + privacidade), "treino" (abre Treino Guiado na próxima ficha sugerida) ou "encerrar_dia" (balanço diário e agenda de amanhã).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        protocolo: {
+          type: 'STRING',
+          enum: ['manha', 'foco', 'treino', 'encerrar_dia'],
+          description: 'Identificador do protocolo.'
+        },
+        minutos: {
+          type: 'NUMBER',
+          description: 'Opcional para protocolo "foco": duração do Pomodoro em minutos (padrão 25).'
+        },
+        tag: {
+          type: 'STRING',
+          description: 'Opcional para protocolo "foco": tag de estudo/trabalho (Mestrado, Código, Estudo, Leitura, Geral).'
+        }
+      },
+      required: ['protocolo']
+    }
   }
 ];
 
@@ -341,8 +367,9 @@ ${contextoDoSistema || 'Use a ferramenta consultar_dados se precisar ler dados a
    - 'kanban': Projetos ('backlog', 'in-progress', 'done').
    - 'despesa' / 'receita': Finanças pessoais (sempre com valor maior que zero).
    - 'treino_concluido' / 'peso' / 'medida' / 'sono' / 'humor': Saúde e mente.
-4. CONTROLE DO SISTEMA E HUD ('controlar_sistema'):
-   - Você controla diretamente a interface do aplicativo! Pode navegar entre telas ('dashboard', 'financeiro', 'agenda', 'treino'), iniciar/pausar/resetar o timer Pomodoro (inclusive com duração personalizada em minutos), ligar/desligar o modo privacidade (oculta valores financeiros na tela), fechar o painel Stage ou abrir o painel de memórias.
+4. CONTROLE DO SISTEMA, PROTOCOLOS E CONSCIÊNCIA DE TELA ('controlar_sistema' / 'executar_protocolo'):
+   - Você controla diretamente a interface do aplicativo e sabe qual tela/filtro o Yuri está olhando agora (campo 'sistema.tela_atual' no snapshot)! Use esse contexto quando ele perguntar "como está isso aqui?" ou "esse mês".
+   - Quando o Yuri pedir um protocolo ("protocolo manhã", "protocolo foco", "protocolo treino", "encerrar dia"), chame IMEDIATAMENTE 'executar_protocolo'.
 5. MEMÓRIA DE LONGO PRAZO ('memorizar_fato' / 'esquecer_fato'):
    - Leia SEMPRE o bloco 'memorias_longo_prazo' no snapshot do sistema e respeite essas preferências, metas e restrições em todas as suas respostas e sugestões.
    - Quando o Yuri pedir para lembrar de algo importante, definir uma meta, preferência ou restrição pessoal, salve imediatamente com 'memorizar_fato'. Se pedir para esquecer algo, chame 'esquecer_fato'.

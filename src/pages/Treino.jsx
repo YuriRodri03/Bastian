@@ -51,6 +51,20 @@ export default function Treino() {
   const [activeTab, setActiveTab] = useState('fisico');
   const [guidedFicha, setGuidedFicha] = useState(null);
 
+  useEffect(() => {
+    const onStartGuided = (ev) => {
+      const fichaId = ev?.detail?.fichaId;
+      const list = useFitnessStore.getState().fichasTreino || [];
+      const found = (fichaId && list.find((f) => String(f.id) === String(fichaId))) || list[0] || null;
+      if (found) {
+        setActiveTab('fisico');
+        setGuidedFicha(found);
+      }
+    };
+    window.addEventListener('bastian:start-guided-workout', onStartGuided);
+    return () => window.removeEventListener('bastian:start-guided-workout', onStartGuided);
+  }, []);
+
   /* ------------------------------ Toast e ações ------------------------------ */
 
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);

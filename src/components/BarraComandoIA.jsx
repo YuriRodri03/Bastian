@@ -23,6 +23,7 @@ import {
 } from '../services/bastian/executiveTools';
 import { captureVideoFrameBase64 } from '../utils/imageUtils';
 import { WakeWordListener, isWakeWordSupported } from '../services/wakeWordService';
+import { playHudActivate } from '../services/hudAudio';
 
 const PROCESSING_TIMEOUT_MS = 25000; // se a IA não responder, volta a ouvir
 const VISION_FRAME_INTERVAL_MS = 2000;
@@ -31,13 +32,16 @@ const WAKEWORD_STORAGE_KEY = 'bastian:wakeword_enabled';
 const TOOL_TELEMETRY_LABELS = {
   pesquisar_internet: 'Consultando fontes na web...',
   gerar_briefing_dia: 'Compilando Briefing Executivo...',
+  gerar_revisao_semanal: 'Compilando Revisão Semanal...',
   consultar_dados: 'Analisando base de dados...',
   registrar_dado: 'Gravando registro no sistema...',
   alterar_dado: 'Atualizando registro...',
   controlar_sistema: 'Executando controle de interface...',
   memorizar_fato: 'Gravando memória de longo prazo...',
   esquecer_fato: 'Atualizando memória...',
-  gerenciar_ficha_treino: 'Ajustando ficha de treino...'
+  gerenciar_ficha_treino: 'Ajustando ficha de treino...',
+  gerenciar_habito: 'Atualizando hábito diário...',
+  executar_protocolo: 'Executando protocolo J.A.R.V.I.S....'
 };
 
 const readWakeWordPref = () => {
@@ -149,6 +153,7 @@ export default function BarraComandoIA() {
   };
 
   const ligarSistema = async () => {
+    playHudActivate();
     // Pausa o listener local antes de abrir o microfone da Gemini Live
     wakeListenerRef.current?.stop();
 
@@ -174,7 +179,10 @@ export default function BarraComandoIA() {
       };
 
       const aoAtualizarNivelAudio = (meter) => {
-        if (ativa()) setAudioMeter(meter);
+        if (ativa()) {
+          setAudioMeter(meter);
+          window.dispatchEvent(new CustomEvent('bastian:audio-meter', { detail: meter }));
+        }
       };
 
       // Silêncio detectado + biometria vocal (Yuri vs. Visitante)
@@ -355,6 +363,24 @@ export default function BarraComandoIA() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wakeEnabled, isIntercomActive, wakeSupported]);
+
+  // Permite que o Modo HUD, Janela PiP ou Deep Links (?voice=1) ativem/alternem o orbe de voz
+  useEffect(() => {
+    const onStartVoice = () => {
+      if (!isIntercomActive) ligarSistema();
+    };
+    const onToggleVoice = () => {
+      if (isIntercomActive) desligarSistema();
+      else ligarSistema();
+    };
+    window.addEventListener('bastian:start-voice', onStartVoice);
+    window.addEventListener('bastian:toggle-voice', onToggleVoice);
+    return () => {
+      window.removeEventListener('bastian:start-voice', onStartVoice);
+      window.removeEventListener('bastian:toggle-voice', onToggleVoice);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isIntercomActive]);
 
   const pararVisao = () => {
     clearInterval(visionIntervalRef.current);

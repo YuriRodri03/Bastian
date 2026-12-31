@@ -28,6 +28,7 @@ import PomodoroWidget from '../components/PomodoroWidget';
 import WeightChart from '../components/WeightChart';
 import ActivityFeed from '../components/ActivityFeed';
 import HabitTrackerWidget from '../components/HabitTrackerWidget';
+import DailyGreetingBanner from '../components/DailyGreetingBanner';
 
 // Formatador compacto para os eixos do gráfico
 const formatCompactCurrency = (value) => {
@@ -449,6 +450,14 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+
+      {/* SAUDAÇÃO PROATIVA DIÁRIA + PROTOCOLOS DE 1 COMANDO */}
+      <DailyGreetingBanner
+        saudacao={saudacaoContextual}
+        eventosHoje={eventosDeHoje.length}
+        contasUrgentes={contasUrgentes.length}
+        tarefasPendentes={tarefasPendentes.length}
+      />
 
       {/* RADAR PROATIVO DO BASTIAN (INSIGHTS CRUZADOS CLICÁVEIS) */}
       {insightsProativos.length > 0 && (

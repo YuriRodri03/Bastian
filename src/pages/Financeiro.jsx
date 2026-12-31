@@ -84,6 +84,15 @@ export default function Financeiro() {
   const [filterMonth, setFilterMonth] = useState(() => String(new Date().getMonth() + 1).padStart(2, '0'));
   const [filterYear, setFilterYear] = useState(() => String(new Date().getFullYear()));
 
+  useEffect(() => {
+    const periodo = filterYear === 'all' ? 'Todo histórico' : filterMonth === 'all' ? `Ano ${filterYear}` : `${filterMonth}/${filterYear}`;
+    useUiStore.getState().setActiveScreenContext({
+      path: '/financeiro',
+      label: 'Financeiro',
+      detail: `Período: ${periodo} · ${isProjected ? 'Projeção ativa' : 'Visão real'}`
+    });
+  }, [filterMonth, filterYear, isProjected]);
+
   // HOOK DE MÉTRICAS E MOTOR FINANCEIRO
   const {
     availableYears,
