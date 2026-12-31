@@ -43,7 +43,9 @@ const TOOL_TELEMETRY_LABELS = {
   gerenciar_habito: 'Atualizando hábito diário...',
   executar_protocolo: 'Executando protocolo J.A.R.V.I.S....',
   simular_cenario: 'Rodando simulação preditiva...',
-  abrir_app_pc: 'Abrindo aplicativo no computador...'
+  abrir_app_pc: 'Abrindo aplicativo no computador...',
+  controlar_pc_midia: 'Controlando mídia/sistema do PC...',
+  gerenciar_clipboard: 'Acessando área de transferência...'
 };
 
 const readWakeWordPref = () => {

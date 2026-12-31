@@ -22,7 +22,7 @@ import { sincronizarPushSeJaPermitido } from './services/pushService';
 import { iniciarRealtimeSync } from './services/realtimeSync';
 import { startPreferencesSync, hydratePreferencesFromCloud } from './services/preferencesSync';
 import { executeProtocol } from './services/bastian/protocolEngine';
-import { subscribeDesktopActions } from './services/desktopBridge';
+import { subscribeDesktopActions, isQuickBarMode } from './services/desktopBridge';
 
 // IMPORTS DOS COMPONENTES GLOBAIS E PÁGINAS (CODE-SPLITTING)
 import Login from './pages/Login';
@@ -39,6 +39,7 @@ const BastianStage = lazyWithRetry(() => import('./components/BastianStage'));
 const MemoryModal = lazyWithRetry(() => import('./components/MemoryModal'));
 const BastianChatDrawer = lazyWithRetry(() => import('./components/BastianChatDrawer'));
 const JarvisHudOverlay = lazyWithRetry(() => import('./components/JarvisHudOverlay'));
+const QuickCommandOverlay = lazyWithRetry(() => import('./components/QuickCommandOverlay'));
 
 // =====================================================================
 // 1. REGISTRO DO SERVICE WORKER (Bastian Notifier + Offline PWA)
@@ -301,6 +302,28 @@ function App() {
       stopPrefsSync();
     };
   }, [user, fetchAgendaItems, fetchTransactions, fetchInboxTasks, fetchKanbanTasks, fetchHealthLogs, fetchMemoria, fetchMemories]);
+
+  if (isQuickBarMode()) {
+    return (
+      <AppErrorBoundary>
+        <Toaster
+          position="bottom-center"
+          toastOptions={{
+            style: {
+              background: '#0f172a',
+              color: '#f8fafc',
+              border: '1px solid #334155',
+              borderRadius: '12px',
+              fontSize: '12px'
+            }
+          }}
+        />
+        <Suspense fallback={null}>
+          <QuickCommandOverlay />
+        </Suspense>
+      </AppErrorBoundary>
+    );
+  }
 
   if (isLoading) {
     return (

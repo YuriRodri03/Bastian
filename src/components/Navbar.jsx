@@ -29,6 +29,8 @@ import {
   toggleDesktopAlwaysOnTop,
   setDesktopAutostart,
   hideDesktopToTray,
+  minimizeDesktopWindow,
+  openQuickBar,
   DESKTOP_RELEASE_URL
 } from '../services/desktopBridge';
 import { toast } from 'react-hot-toast';
@@ -424,6 +426,41 @@ export default function Navbar() {
                           <span className={desktopInfo?.autostartEnabled ? 'text-emerald-400 font-medium' : 'text-slate-500'}>
                             {desktopInfo?.autostartEnabled ? 'Ativo' : 'Off'}
                           </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setProfileOpen(false);
+                            try {
+                              await openQuickBar('focus');
+                            } catch (err) {
+                              toast.error(err?.message || 'Não foi possível abrir a Barra Rápida.');
+                            }
+                          }}
+                          className="w-full px-2 py-1.5 flex items-center justify-between text-xs text-cyan-300 hover:bg-cyan-500/10 rounded-lg transition-colors"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Command className="w-3.5 h-3.5" />
+                            Barra Rápida (Fora do App)
+                          </span>
+                          <span className="font-mono text-[9px] text-slate-500">
+                            {desktopInfo?.activeShortcut || 'Alt+Espaço'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setProfileOpen(false);
+                            try {
+                              await minimizeDesktopWindow();
+                            } catch (err) {
+                              toast.error(err?.message || 'Não foi possível minimizar.');
+                            }
+                          }}
+                          className="w-full flex items-center gap-2 px-2 py-1.5 text-xs text-slate-300 hover:bg-slate-800/80 rounded-lg transition-colors"
+                        >
+                          <Minimize2 className="w-3.5 h-3.5 text-sky-400" />
+                          Minimizar Janela
                         </button>
                         <button
                           type="button"
