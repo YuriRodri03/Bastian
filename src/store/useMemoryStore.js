@@ -38,11 +38,33 @@ const normText = (s) =>
     .replace(/[\u0300-\u036f]/g, '')
     .trim();
 
-const isMissingTableError = (error) => {
+const isMissingTableOrGrantError = (error) => {
   if (!error) return false;
   const code = String(error.code || '');
+  const status = Number(error.status || 0);
   const msg = String(error.message || '').toLowerCase();
-  return code === '42P01' || code === 'PGRST205' || msg.includes('user_memories');
+  return (
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    code === '42501' ||
+    status === 404 ||
+    msg.includes('user_memories') ||
+    msg.includes('permission denied')
+  );
+};
+
+const isAuthTokenError = (error) => {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const status = Number(error.status || 0);
+  const msg = String(error.message || '').toLowerCase();
+  return (
+    status === 401 ||
+    code === 'PGRST301' ||
+    code === 'PGRST303' ||
+    msg.includes('jwt') ||
+    msg.includes('unauthorized')
+  );
 };
 
 const readLocalMemories = () => {
@@ -69,7 +91,7 @@ export const useMemoryStore = create((set, get) => ({
   error: null,
   storageMode: 'cloud', // 'cloud' | 'local'
 
-  fetchMemories: async () => {
+  fetchMemories: async ({ retryAfterRefresh = true } = {}) => {
     const userId = useAuthStore.getState().user?.id;
     if (!userId) return;
 
@@ -83,7 +105,15 @@ export const useMemoryStore = create((set, get) => ({
         .limit(60);
 
       if (error) {
-        if (isMissingTableError(error)) {
+        // Se o token expirou em uma aba ociosa, tenta renovar a sessão 1 vez antes de cair para o modo local
+        if (retryAfterRefresh && isAuthTokenError(error) && typeof supabase.auth?.refreshSession === 'function') {
+          const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
+          if (!refreshErr && refreshed?.session) {
+            return get().fetchMemories({ retryAfterRefresh: false });
+          }
+        }
+
+        if (isMissingTableOrGrantError(error) || isAuthTokenError(error)) {
           const local = readLocalMemories();
           set({ memories: local, loading: false, storageMode: 'local', error: null });
           return;
@@ -93,8 +123,9 @@ export const useMemoryStore = create((set, get) => ({
 
       set({ memories: data || [], loading: false, storageMode: 'cloud', error: null });
     } catch (err) {
-      console.error('[Bastian Memory] Erro ao buscar memórias:', err);
-      set({ loading: false, error: err?.message || 'Erro ao carregar memórias.' });
+      console.warn('[Bastian Memory] Fallback para armazenamento local:', err?.message || err);
+      const local = readLocalMemories();
+      set({ memories: local, loading: false, storageMode: 'local', error: null });
     }
   },
 
@@ -122,7 +153,7 @@ export const useMemoryStore = create((set, get) => ({
         return { memory: data, duplicated: false };
       }
 
-      if (!isMissingTableError(error)) {
+      if (!isMissingTableOrGrantError(error) && !isAuthTokenError(error)) {
         throw new Error(error?.message || 'Não foi possível salvar a memória.');
       }
       set({ storageMode: 'local' });
@@ -156,7 +187,7 @@ export const useMemoryStore = create((set, get) => ({
         .eq('id', target.id)
         .eq('user_id', userId);
 
-      if (error && !isMissingTableError(error)) {
+      if (error && !isMissingTableOrGrantError(error) && !isAuthTokenError(error)) {
         throw new Error(error.message || 'Não foi possível apagar a memória.');
       }
     }

@@ -1,8 +1,9 @@
 // src/App.jsx
-import React, { Component, Suspense, lazy, useEffect, useState } from 'react';
+import React, { Component, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { Toaster, toast } from 'react-hot-toast';
 import { WifiOff } from 'lucide-react';
+import { lazyWithRetry, isChunkLoadError, recoverFromStaleChunkOnce } from './utils/lazyWithRetry';
 
 // IMPORTS DOS STORES ZUSTAND
 import { useAuthStore } from './store/useAuthStore';
@@ -27,13 +28,13 @@ import BarraComandoIA from './components/BarraComandoIA';
 import CommandPalette from './components/CommandPalette';
 import FloatingPomodoro from './components/FloatingPomodoro';
 
-const Dashboard = lazy(() => import('./pages/Dashboard'));
-const Financeiro = lazy(() => import('./pages/Financeiro'));
-const Agenda = lazy(() => import('./pages/Agenda'));
-const Treino = lazy(() => import('./pages/Treino'));
-const BastianStage = lazy(() => import('./components/BastianStage'));
-const MemoryModal = lazy(() => import('./components/MemoryModal'));
-const BastianChatDrawer = lazy(() => import('./components/BastianChatDrawer'));
+const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'));
+const Financeiro = lazyWithRetry(() => import('./pages/Financeiro'));
+const Agenda = lazyWithRetry(() => import('./pages/Agenda'));
+const Treino = lazyWithRetry(() => import('./pages/Treino'));
+const BastianStage = lazyWithRetry(() => import('./components/BastianStage'));
+const MemoryModal = lazyWithRetry(() => import('./components/MemoryModal'));
+const BastianChatDrawer = lazyWithRetry(() => import('./components/BastianChatDrawer'));
 
 // =====================================================================
 // 1. REGISTRO DO SERVICE WORKER (Bastian Notifier + Offline PWA)
@@ -66,22 +67,34 @@ class AppErrorBoundary extends Component {
 
   componentDidCatch(error, info) {
     console.error('[Bastian ErrorBoundary]', error, info);
+    if (isChunkLoadError(error)) {
+      recoverFromStaleChunkOnce();
+    }
   }
 
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-[60vh] flex flex-col items-center justify-center p-6 text-center">
+        <div className="min-h-[40vh] flex flex-col items-center justify-center p-6 text-center">
           <div className="max-w-md bg-slate-900/90 border border-rose-500/30 rounded-3xl p-6 space-y-4 shadow-2xl">
             <h2 className="text-lg font-bold text-rose-300">Ops, algo quebrou nesta tela</h2>
             <p className="text-xs text-slate-400 font-mono break-words">{this.state.errorMessage}</p>
-            <button
-              type="button"
-              onClick={() => this.setState({ hasError: false, errorMessage: '' })}
-              className="px-4 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 text-xs font-bold transition-all"
-            >
-              Tentar recarregar a aba
-            </button>
+            <div className="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => this.setState({ hasError: false, errorMessage: '' })}
+                className="px-4 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 text-xs font-bold transition-all"
+              >
+                Tentar novamente
+              </button>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-all"
+              >
+                Atualizar página
+              </button>
+            </div>
           </div>
         </div>
       );
@@ -273,21 +286,23 @@ function App() {
       </main>
 
       {/* Camada visual dinâmica + memórias (carregadas sob demanda) + texto (Ctrl+K) e voz */}
-      {isStageOpen && (
-        <Suspense fallback={null}>
-          <BastianStage />
-        </Suspense>
-      )}
-      {isMemoryModalOpen && (
-        <Suspense fallback={null}>
-          <MemoryModal />
-        </Suspense>
-      )}
-      {isChatDrawerOpen && (
-        <Suspense fallback={null}>
-          <BastianChatDrawer />
-        </Suspense>
-      )}
+      <AppErrorBoundary>
+        {isStageOpen && (
+          <Suspense fallback={null}>
+            <BastianStage />
+          </Suspense>
+        )}
+        {isMemoryModalOpen && (
+          <Suspense fallback={null}>
+            <MemoryModal />
+          </Suspense>
+        )}
+        {isChatDrawerOpen && (
+          <Suspense fallback={null}>
+            <BastianChatDrawer />
+          </Suspense>
+        )}
+      </AppErrorBoundary>
       <CommandPalette />
       <BarraComandoIA />
       <FloatingPomodoro />

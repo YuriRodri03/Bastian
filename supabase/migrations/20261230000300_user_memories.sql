@@ -16,6 +16,9 @@ create index if not exists idx_user_memories_user_created
 
 alter table public.user_memories enable row level security;
 
+grant select, insert, update, delete on table public.user_memories to authenticated;
+grant all on table public.user_memories to service_role;
+
 drop policy if exists "user_memories_select_own" on public.user_memories;
 create policy "user_memories_select_own"
   on public.user_memories
