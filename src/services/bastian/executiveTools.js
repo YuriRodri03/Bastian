@@ -8,6 +8,7 @@ import { useStageStore } from '../../store/useStageStore';
 import { usePomodoroStore, formatPomodoroTime } from '../../store/usePomodoroStore';
 import { useMemoryStore } from '../../store/useMemoryStore';
 import { useHabitStore, getHabitStreak } from '../../store/useHabitStore';
+import { useGoalStore } from '../../store/useGoalStore';
 import { useUiStore } from '../../store/useUiStore';
 import { useTelemetryStore } from '../../store/useTelemetryStore';
 import { getLocalTodayISO } from '../../store/storeHelpers';
@@ -35,6 +36,7 @@ import {
 import { abrirStageWeb, buscarFontesVisuais, buscarNaWeb } from './webSources';
 import { gerarInsightsCruzados, montarBriefingDoDia, montarRevisaoSemanal } from './briefingEngine';
 import { executeProtocol } from './protocolEngine';
+import { simularCompraParcelada, simularInvestimento } from './scenarioSimulator';
 
 const RESERVA_MINIMA = 300; // colchão mantido na sugestão de reserva
 const vazio = (v) => !v || v.length === 0;
@@ -705,6 +707,28 @@ const controlarSistema = (args, { exibirMensagem }) => {
       };
     }
 
+    case 'abrir_hud': {
+      useUiStore.getState().openHudMode();
+      exibirMensagem('⚡ Modo HUD (Desk Mode) ativado.');
+      return { status: 'sucesso', acao: 'hud_aberto' };
+    }
+
+    case 'fechar_hud': {
+      useUiStore.getState().closeHudMode();
+      exibirMensagem('⚡ Modo HUD encerrado.');
+      return { status: 'sucesso', acao: 'hud_fechado' };
+    }
+
+    case 'abrir_diagnostico': {
+      useStageStore.getState().openStage('diagnostics', {}, 'Diagnóstico & Telemetria');
+      exibirMensagem('🩺 Painel de diagnóstico dos sistemas exibido no Stage.');
+      return {
+        status: 'sucesso',
+        acao: 'diagnostico_aberto',
+        eventos_telemetria: useTelemetryStore.getState().events.length
+      };
+    }
+
     default:
       throw new Error(`Ação de sistema desconhecida: "${args.acao}".`);
   }
@@ -884,6 +908,60 @@ const executarFerramentaInterna = async (name, args, ctx) => {
       });
       if (res?.mensagem) ctx.exibirMensagem(`⚡ ${res.mensagem}`);
       return res;
+    }
+    case 'simular_cenario': {
+      const tipo = args?.tipo === 'investimento' ? 'investimento' : 'compra_parcelada';
+      if (tipo === 'investimento') {
+        const sim = simularInvestimento({
+          titulo: args?.descricao || 'Projeção de Investimento',
+          valorInicial: Number(args?.valor) || 0,
+          aporteMensal: Number(args?.aporte_mensal) || 0,
+          meses: Number(args?.meses) || 24,
+          taxaAnual: args?.taxa_anual !== undefined ? Number(args.taxa_anual) : 13.75
+        });
+        useStageStore.getState().openStage('scenario', sim, `Simulação: ${sim.titulo}`);
+        ctx.exibirMensagem(
+          `📈 Simulação exibida: R$ ${sim.patrimonioFinal.toFixed(2)} em ${sim.meses} meses.`
+        );
+        return {
+          status: 'sucesso',
+          tipo: sim.tipo,
+          titulo: sim.titulo,
+          meses: sim.meses,
+          taxa_anual: sim.taxaAnual,
+          total_investido: sim.totalInvestido,
+          juros_acumulados: sim.jurosAcumulados,
+          patrimonio_final: sim.patrimonioFinal,
+          renda_passiva_mensal_estimada: sim.rendaPassivaMensal
+        };
+      }
+
+      const { transactions, balance } = useFinanceStore.getState();
+      const { goals } = useGoalStore.getState();
+      const sim = simularCompraParcelada({
+        descricao: args?.descricao || 'Compra Simulada',
+        valor: Number(args?.valor) || 0,
+        parcelas: Number(args?.parcelas) || 1,
+        transactions,
+        saldoAtual: balance,
+        goals
+      });
+      useStageStore.getState().openStage('scenario', sim, `Simulação: ${sim.titulo}`);
+      ctx.exibirMensagem(`🔮 Simulação "${sim.titulo}" (${sim.veredito}) exibida no Stage.`);
+      return {
+        status: 'sucesso',
+        tipo: sim.tipo,
+        titulo: sim.titulo,
+        valor_total: sim.valorTotal,
+        parcelas: sim.parcelas,
+        valor_parcela: sim.valorParcela,
+        veredito: sim.veredito,
+        explicacao: sim.explicacao,
+        sobra_mensal_atual: sim.baseMensal.sobraMensal,
+        nova_sobra_mensal: sim.novaSobraMensal,
+        menor_saldo_projetado: sim.menorSaldoSimulado,
+        metas_impactadas: sim.metasImpactadas
+      };
     }
     default:
       return { status: 'erro', mensagem: `Ferramenta desconhecida: ${name}` };

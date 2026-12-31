@@ -91,6 +91,24 @@ export const parseTextCommand = (rawInput = '') => {
     }
   }
 
+  // 0a-2. Modo HUD Tela Cheia e Diagnóstico dos Sistemas
+  if (['hud', 'modo hud', 'desk mode', 'tela cheia'].includes(fullNorm)) {
+    return {
+      kind: 'tool',
+      toolName: 'controlar_sistema',
+      args: { acao: 'abrir_hud' },
+      label: 'Abrir Modo HUD Tela Cheia (J.A.R.V.I.S.)'
+    };
+  }
+  if (['diagnostico', 'status', 'status dos sistemas', 'telemetria'].includes(fullNorm)) {
+    return {
+      kind: 'tool',
+      toolName: 'controlar_sistema',
+      args: { acao: 'abrir_diagnostico' },
+      label: 'Abrir Painel de Diagnóstico dos Sistemas'
+    };
+  }
+
   // 0b. Hábitos diários ("habito água" / "marcar habito leitura")
   if (['habito', 'habitos'].includes(head) && rest) {
     return {

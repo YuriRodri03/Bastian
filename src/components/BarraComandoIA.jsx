@@ -41,7 +41,8 @@ const TOOL_TELEMETRY_LABELS = {
   esquecer_fato: 'Atualizando memória...',
   gerenciar_ficha_treino: 'Ajustando ficha de treino...',
   gerenciar_habito: 'Atualizando hábito diário...',
-  executar_protocolo: 'Executando protocolo J.A.R.V.I.S....'
+  executar_protocolo: 'Executando protocolo J.A.R.V.I.S....',
+  simular_cenario: 'Rodando simulação preditiva...'
 };
 
 const readWakeWordPref = () => {

@@ -37,6 +37,7 @@ const Treino = lazyWithRetry(() => import('./pages/Treino'));
 const BastianStage = lazyWithRetry(() => import('./components/BastianStage'));
 const MemoryModal = lazyWithRetry(() => import('./components/MemoryModal'));
 const BastianChatDrawer = lazyWithRetry(() => import('./components/BastianChatDrawer'));
+const JarvisHudOverlay = lazyWithRetry(() => import('./components/JarvisHudOverlay'));
 
 // =====================================================================
 // 1. REGISTRO DO SERVICE WORKER (Bastian Notifier + Offline PWA)
@@ -195,11 +196,12 @@ function App() {
   const isStageOpen = useStageStore((state) => state.isOpen);
   const isMemoryModalOpen = useUiStore((state) => state.memoryModalOpen);
   const isChatDrawerOpen = useUiStore((state) => state.chatDrawerOpen);
+  const isHudModeOpen = useUiStore((state) => state.hudModeOpen);
   const [isOffline, setIsOffline] = useState(
     () => typeof navigator !== 'undefined' && navigator.onLine === false
   );
 
-  // Atalho global Ctrl+Shift+B / Cmd+Shift+B para abrir o Chat Silencioso do Bastian
+  // Atalhos globais: Ctrl+Shift+B (Chat Silencioso) e Ctrl+Shift+H (Modo HUD Tela Cheia)
   useEffect(() => {
     const onKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'b') {
@@ -207,6 +209,9 @@ function App() {
         const ui = useUiStore.getState();
         if (ui.chatDrawerOpen) ui.closeChatDrawer();
         else ui.openChatDrawer();
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        useUiStore.getState().toggleHudMode();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -370,6 +375,11 @@ function App() {
         {isChatDrawerOpen && (
           <Suspense fallback={null}>
             <BastianChatDrawer />
+          </Suspense>
+        )}
+        {isHudModeOpen && (
+          <Suspense fallback={null}>
+            <JarvisHudOverlay />
           </Suspense>
         )}
       </AppErrorBoundary>
