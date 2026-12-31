@@ -12,6 +12,9 @@
 import { GoogleGenAI } from 'npm:@google/genai';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
+const LIVE_API_VERSION = 'v1beta';
+const RECOMMENDED_LIVE_MODEL = (Deno.env.get('GEMINI_LIVE_MODEL') ?? 'models/gemini-live-1').trim();
+
 const getCorsHeaders = (req: Request) => {
   const allowedEnv = (Deno.env.get('ALLOWED_ORIGIN') ?? '').trim();
   const requestOrigin = req.headers.get('Origin') ?? '';
@@ -54,10 +57,10 @@ Deno.serve(async (req) => {
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) return json({ error: 'Não autenticado' }, 401);
 
-    const apiKey = Deno.env.get('GEMINI_API_KEY');
+    const apiKey = (Deno.env.get('GEMINI_API_KEY') ?? '').trim();
     if (!apiKey) throw new Error('GEMINI_API_KEY não configurada');
 
-    const client = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: 'v1alpha' } });
+    const client = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: LIVE_API_VERSION } });
     const agora = Date.now();
 
     const token = await client.authTokens.create({
@@ -65,11 +68,15 @@ Deno.serve(async (req) => {
         uses: 1, // um token = uma sessão
         expireTime: new Date(agora + 30 * 60 * 1000).toISOString(), // tempo para trocar mensagens
         newSessionExpireTime: new Date(agora + 60 * 1000).toISOString(), // 1 min para abrir a sessão
-        httpOptions: { apiVersion: 'v1alpha' },
+        httpOptions: { apiVersion: LIVE_API_VERSION },
       },
     });
 
-    return json({ token: token.name });
+    return json({
+      token: token.name,
+      apiVersion: LIVE_API_VERSION,
+      recommendedModel: RECOMMENDED_LIVE_MODEL,
+    });
   } catch (erro) {
     console.error('[gemini-live-token]', erro);
     return json({ error: 'Falha ao gerar token' }, 500);

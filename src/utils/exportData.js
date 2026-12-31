@@ -67,12 +67,17 @@ export const buildFullBackupJSON = ({
   inboxTasks = [],
   kanbanTasks = [],
   healthLogs = [],
-  fichasTreino = []
+  fichasTreino = [],
+  budgets = {},
+  goals = [],
+  habits = [],
+  focusSessions = [],
+  workoutLoads = []
 } = {}) =>
   JSON.stringify(
     {
       app: 'Bastian',
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       counts: {
         transactions: transactions.length,
@@ -80,7 +85,12 @@ export const buildFullBackupJSON = ({
         inboxTasks: inboxTasks.length,
         kanbanTasks: kanbanTasks.length,
         healthLogs: healthLogs.length,
-        fichasTreino: fichasTreino.length
+        fichasTreino: fichasTreino.length,
+        budgets: Object.keys(budgets || {}).length,
+        goals: goals.length,
+        habits: habits.length,
+        focusSessions: focusSessions.length,
+        workoutLoads: workoutLoads.length
       },
       data: {
         transactions,
@@ -88,7 +98,12 @@ export const buildFullBackupJSON = ({
         inboxTasks,
         kanbanTasks,
         healthLogs,
-        fichasTreino
+        fichasTreino,
+        budgets,
+        goals,
+        habits,
+        focusSessions,
+        workoutLoads
       }
     },
     null,

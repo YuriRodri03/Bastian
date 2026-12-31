@@ -17,9 +17,10 @@ import { useStageStore } from './store/useStageStore';
 import { useMemoryStore } from './store/useMemoryStore';
 import { useUiStore } from './store/useUiStore';
 
-// IMPORT DOS SERVIÇOS (PUSH + REALTIME)
+// IMPORT DOS SERVIÇOS (PUSH + REALTIME + PREFERENCES SYNC)
 import { sincronizarPushSeJaPermitido } from './services/pushService';
 import { iniciarRealtimeSync } from './services/realtimeSync';
+import { startPreferencesSync, hydratePreferencesFromCloud } from './services/preferencesSync';
 
 // IMPORTS DOS COMPONENTES GLOBAIS E PÁGINAS (CODE-SPLITTING)
 import Login from './pages/Login';
@@ -166,13 +167,15 @@ function App() {
     const handleOnline = () => {
       setIsOffline(false);
       toast.success('Conexão restabelecida — sincronizando dados.');
-      if (useAuthStore.getState().user) {
+      const activeUser = useAuthStore.getState().user;
+      if (activeUser) {
         fetchAgendaItems?.();
         fetchTransactions?.();
         fetchInboxTasks?.();
         fetchKanbanTasks?.();
         fetchHealthLogs?.();
         fetchMemories?.();
+        hydratePreferencesFromCloud(activeUser.id);
       }
     };
 
@@ -204,9 +207,13 @@ function App() {
     // Renova a inscrição push sem disparar popup automático bloqueado pelo navegador
     sincronizarPushSeJaPermitido();
 
-    // Mantém celular e PC sincronizados em tempo real via Supabase Realtime
+    // Mantém celular e PC sincronizados em tempo real via Supabase Realtime + preferências JSONB
     const stopRealtime = iniciarRealtimeSync(user.id);
-    return () => stopRealtime();
+    const stopPrefsSync = startPreferencesSync(user.id);
+    return () => {
+      stopRealtime();
+      stopPrefsSync();
+    };
   }, [user, fetchAgendaItems, fetchTransactions, fetchInboxTasks, fetchKanbanTasks, fetchHealthLogs, fetchMemoria, fetchMemories]);
 
   if (isLoading) {
