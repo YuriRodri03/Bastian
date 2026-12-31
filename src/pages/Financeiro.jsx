@@ -2,9 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useFinanceStore } from '../store/useFinanceStore';
 import { useFinanceMetrics } from '../hooks/useFinanceMetrics';
-import FinanceAnalyticsPanel from '../components/FinanceAnalyticsPanel';
-import BudgetPanel from '../components/finance/BudgetPanel';
-import GoalsPanel from '../components/finance/GoalsPanel';
+import FinanceHubPanel from '../components/finance/FinanceHubPanel';
 import StatementImportModal from '../components/finance/StatementImportModal';
 import { toBRL, sumCents, labelCls, inputCls } from '../components/finance/financeShared';
 import { Money, CustomTooltip, SummaryCard } from '../components/finance/FinancePrimitives';
@@ -304,7 +302,7 @@ export default function Financeiro() {
     <div className="min-h-[calc(100vh-80px)] w-full px-3 py-6 sm:p-8 font-sans flex flex-col items-center overflow-x-hidden box-border max-w-[100vw]">
 
       {/* Cabeçalho */}
-      <div className="w-full max-w-7xl mb-6 sm:mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-6">
+      <div className="w-full max-w-7xl mb-6 sm:mb-8 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-5">
         <div className="flex items-center gap-4">
           <div className="p-3 bg-gradient-to-br from-indigo-500/20 to-purple-500/10 rounded-2xl border border-indigo-500/20 backdrop-blur-md shadow-lg shadow-indigo-500/10">
             <Wallet className="text-indigo-400 w-6 h-6 sm:w-7 sm:h-7" />
@@ -315,7 +313,7 @@ export default function Financeiro() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3 flex-wrap sm:flex-nowrap w-full sm:w-auto">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap xl:flex-nowrap items-stretch sm:items-center gap-2 sm:gap-2.5 w-full lg:w-auto">
           <input
             ref={receiptInputRef}
             type="file"
@@ -336,97 +334,105 @@ export default function Financeiro() {
               }
             }}
           />
-          <button
-            type="button"
-            onClick={() => receiptInputRef.current?.click()}
-            title="Ler comprovante PIX, nota fiscal ou boleto com Bastian IA"
-            aria-label="Ler comprovante com Bastian IA"
-            className="flex items-center gap-1.5 px-3 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-xs font-bold transition-all shadow-lg shrink-0"
-          >
-            <Camera size={16} className="text-cyan-300" />
-            <span className="hidden sm:inline">Comprovante</span>
-          </button>
 
-          <button
-            type="button"
-            onClick={() => setStatementModalOpen(true)}
-            title="Importar extrato bancário (CSV ou OFX)"
-            aria-label="Importar extrato CSV ou OFX"
-            className="flex items-center gap-1.5 px-3 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-xs font-bold transition-all shadow-lg shrink-0"
-          >
-            <Upload size={16} className="text-emerald-300" />
-            <span className="hidden sm:inline">Extrato</span>
-          </button>
+          {/* Linha 1 (mobile): Ações rápidas (Comprovante, Extrato, CSV, Privacidade) */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => receiptInputRef.current?.click()}
+              title="Ler comprovante PIX, nota fiscal ou boleto com Bastian IA"
+              aria-label="Ler comprovante com Bastian IA"
+              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-xs font-bold transition-all shadow-lg shrink-0"
+            >
+              <Camera size={16} className="text-cyan-300" />
+              <span>Comprovante</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              const suffix = `${filterYear === 'all' ? 'historico' : filterYear}${filterMonth === 'all' ? '' : `-${filterMonth}`}`;
-              downloadFile(
-                transactionsToCSV(sortedTransactions),
-                `bastian-financas-${suffix}.csv`,
-                'text/csv;charset=utf-8'
-              );
-            }}
-            title={`Exportar ${sortedTransactions.length} lançamento(s) para CSV`}
-            aria-label="Exportar lançamentos para CSV"
-            className="p-2 sm:p-2.5 rounded-xl sm:rounded-2xl bg-white/5 border border-white/10 text-slate-400 hover:text-emerald-300 hover:bg-white/10 transition-all shadow-lg shrink-0"
-          >
-            <Download size={18} />
-          </button>
+            <button
+              type="button"
+              onClick={() => setStatementModalOpen(true)}
+              title="Importar extrato bancário (CSV ou OFX)"
+              aria-label="Importar extrato CSV ou OFX"
+              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-xs font-bold transition-all shadow-lg shrink-0"
+            >
+              <Upload size={16} className="text-emerald-300" />
+              <span>Extrato</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={toggleHideValues}
-            title={hideValues ? 'Mostrar valores' : 'Ocultar valores'}
-            aria-label={hideValues ? 'Mostrar valores' : 'Ocultar valores'}
-            aria-pressed={hideValues}
-            className="p-2 sm:p-2.5 rounded-xl sm:rounded-2xl bg-white/5 border border-white/10 text-slate-400 hover:text-white hover:bg-white/10 transition-all shadow-lg shrink-0"
-          >
-            {hideValues ? <EyeOff size={18} className="text-amber-400" /> : <Eye size={18} />}
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                const suffix = `${filterYear === 'all' ? 'historico' : filterYear}${filterMonth === 'all' ? '' : `-${filterMonth}`}`;
+                downloadFile(
+                  transactionsToCSV(sortedTransactions),
+                  `bastian-financas-${suffix}.csv`,
+                  'text/csv;charset=utf-8'
+                );
+              }}
+              title={`Exportar ${sortedTransactions.length} lançamento(s) para CSV`}
+              aria-label="Exportar lançamentos para CSV"
+              className="p-2 sm:p-2.5 rounded-xl sm:rounded-2xl bg-white/5 border border-white/10 text-slate-400 hover:text-emerald-300 hover:bg-white/10 transition-all shadow-lg shrink-0"
+            >
+              <Download size={18} />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setIsProjected((v) => !v)}
-            aria-pressed={isProjected}
-            className={`flex-1 sm:flex-none items-center justify-center flex gap-2 px-4 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl text-xs sm:text-sm font-bold transition-all shadow-lg ${
-              isProjected
-                ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-indigo-500/30 border border-indigo-500/50'
-                : 'bg-white/5 text-slate-400 border border-white/10 hover:bg-white/10 hover:text-slate-200'
-            }`}
-          >
-            <Sparkles size={16} className={isProjected ? 'animate-pulse' : ''} />
-            <span>{isProjected ? 'Projeção Ativa' : 'Visão Real'}</span>
-          </button>
+            <button
+              type="button"
+              onClick={toggleHideValues}
+              title={hideValues ? 'Mostrar valores' : 'Ocultar valores'}
+              aria-label={hideValues ? 'Mostrar valores' : 'Ocultar valores'}
+              aria-pressed={hideValues}
+              className="p-2 sm:p-2.5 rounded-xl sm:rounded-2xl bg-white/5 border border-white/10 text-slate-400 hover:text-white hover:bg-white/10 transition-all shadow-lg shrink-0"
+            >
+              {hideValues ? <EyeOff size={18} className="text-amber-400" /> : <Eye size={18} />}
+            </button>
+          </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 bg-white/5 border border-white/10 p-1.5 rounded-xl sm:rounded-2xl backdrop-blur-xl shadow-xl flex-1 sm:flex-none">
-            <div className="pl-3 sm:pl-4 text-slate-400 hidden sm:block">
-              <Filter size={16} />
+          {/* Linha 2 (mobile): Projeção + Filtro Mês/Ano */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsProjected((v) => !v)}
+              aria-pressed={isProjected}
+              className={`items-center justify-center flex gap-1.5 px-3.5 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl text-xs sm:text-sm font-bold transition-all shadow-lg shrink-0 ${
+                isProjected
+                  ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-indigo-500/30 border border-indigo-500/50'
+                  : 'bg-white/5 text-slate-400 border border-white/10 hover:bg-white/10 hover:text-slate-200'
+              }`}
+            >
+              <Sparkles size={15} className={isProjected ? 'animate-pulse' : ''} />
+              <span className="hidden sm:inline">{isProjected ? 'Projeção Ativa' : 'Visão Real'}</span>
+              <span className="sm:hidden">{isProjected ? 'Projeção' : 'Real'}</span>
+            </button>
+
+            <div className="flex items-center gap-2 sm:gap-2.5 bg-white/5 border border-white/10 p-1.5 rounded-xl sm:rounded-2xl backdrop-blur-xl shadow-xl flex-1 sm:flex-none">
+              <div className="pl-2.5 text-slate-400 hidden sm:block">
+                <Filter size={15} />
+              </div>
+              <select
+                aria-label="Mês"
+                value={filterMonth}
+                onChange={(e) => setFilterMonth(e.target.value)}
+                className="bg-transparent text-sm font-semibold text-slate-200 focus:outline-none cursor-pointer py-1 hover:text-white transition-colors flex-1"
+              >
+                <option value="all" className="bg-slate-900 text-slate-200">Ano Inteiro</option>
+                {MESES.map((m) => (
+                  <option key={m.valor} value={m.valor} className="bg-slate-900 text-slate-200">{m.nome}</option>
+                ))}
+              </select>
+              <div className="w-px h-5 bg-white/10"></div>
+              <select
+                aria-label="Ano"
+                value={filterYear}
+                onChange={(e) => setFilterYear(e.target.value)}
+                className="bg-transparent text-sm font-semibold text-slate-200 focus:outline-none cursor-pointer py-1 pr-2 hover:text-white transition-colors"
+              >
+                <option value="all" className="bg-slate-900 text-indigo-300 font-bold">Todo Histórico</option>
+                {availableYears.map((year) => (
+                  <option key={year} value={year} className="bg-slate-900 text-slate-200">{year}</option>
+                ))}
+              </select>
             </div>
-            <select
-              aria-label="Mês"
-              value={filterMonth}
-              onChange={(e) => setFilterMonth(e.target.value)}
-              className="bg-transparent text-base sm:text-sm font-semibold text-slate-200 focus:outline-none cursor-pointer py-1.5 hover:text-white transition-colors flex-1"
-            >
-              <option value="all" className="bg-slate-900 text-slate-200">Ano Inteiro</option>
-              {MESES.map((m) => (
-                <option key={m.valor} value={m.valor} className="bg-slate-900 text-slate-200">{m.nome}</option>
-              ))}
-            </select>
-            <div className="w-px h-5 sm:h-6 bg-white/10"></div>
-            <select
-              aria-label="Ano"
-              value={filterYear}
-              onChange={(e) => setFilterYear(e.target.value)}
-              className="bg-transparent text-base sm:text-sm font-semibold text-slate-200 focus:outline-none cursor-pointer py-1.5 pr-2 sm:pr-4 hover:text-white transition-colors"
-            >
-              <option value="all" className="bg-slate-900 text-indigo-300 font-bold">Todo Histórico</option>
-              {availableYears.map((year) => (
-                <option key={year} value={year} className="bg-slate-900 text-slate-200">{year}</option>
-              ))}
-            </select>
           </div>
         </div>
       </div>
@@ -501,32 +507,18 @@ export default function Financeiro() {
         />
       </div>
 
-      {/* Painel Analítico Interativo */}
-      <FinanceAnalyticsPanel
+      {/* Hub Financeiro Unificado (Análises | Orçamentos | Metas) — recolhível para acesso rápido ao extrato */}
+      <FinanceHubPanel
         transactions={transactions}
         filterMonth={filterMonth}
         filterYear={filterYear}
         isProjected={isProjected}
         hideValues={hideValues}
         activeCategoryFilter={searchTerm}
+        monthlyContribution={displayBalancoMensal}
         onSelectMonth={(m) => setFilterMonth(m)}
         onSelectCategory={(cat) => setSearchTerm(cat)}
-      />
-
-      {/* Metas de Orçamento Mensal & Replicação de Contas Fixas */}
-      <BudgetPanel
-        transactions={transactions}
-        filterMonth={filterMonth}
-        filterYear={filterYear}
-        hideValues={hideValues}
         onAddTransaction={addTransaction}
-        onSelectCategory={(cat) => setSearchTerm(cat)}
-      />
-
-      {/* Metas Financeiras (Caixinhas) com Projeção em Meses */}
-      <GoalsPanel
-        hideValues={hideValues}
-        monthlyContribution={displayBalancoMensal}
       />
 
       <div className="w-full max-w-7xl grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
@@ -534,7 +526,7 @@ export default function Financeiro() {
         {/* Coluna Esquerda: Formulário + Gráfico */}
         <div className="lg:col-span-1 flex flex-col gap-6">
 
-          <div ref={formRef} className="bg-gradient-to-b from-white/10 to-white/5 border border-white/10 p-5 sm:p-7 rounded-2xl sm:rounded-3xl backdrop-blur-xl shadow-2xl scroll-mt-24">
+          <div ref={formRef} className="surface-primary p-5 sm:p-7 rounded-2xl sm:rounded-3xl backdrop-blur-xl scroll-mt-24">
             <div className="flex justify-between items-center mb-4 sm:mb-5">
               <h2 className="text-base sm:text-lg font-bold text-white">
                 {editingId ? 'Editar Transação' : 'Nova Transação'}

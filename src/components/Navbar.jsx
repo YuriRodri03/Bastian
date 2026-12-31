@@ -398,7 +398,7 @@ export default function Navbar() {
       {/* BARRA INFERIOR ESTILO APP NATIVO (Mobile < md) */}
       <nav
         aria-label="Navegação principal mobile"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-950/92 backdrop-blur-xl border-t border-slate-800/90 px-2 py-1.5"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-950/92 backdrop-blur-xl border-t border-slate-800/90 px-2 pt-1.5 pb-safe"
       >
         <div className="grid grid-cols-5 gap-1 max-w-md mx-auto">
           <Link

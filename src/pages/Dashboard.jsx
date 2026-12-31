@@ -350,7 +350,7 @@ export default function Dashboard() {
     <div className="min-h-[calc(100vh-80px)] w-full px-3 py-6 sm:p-8 font-sans flex flex-col items-center overflow-x-hidden box-border max-w-[100vw]">
       
       {/* CABEÇALHO DO CENTRO DE COMANDO */}
-      <div className="w-full max-w-7xl mb-6 sm:mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-6">
+      <div className="w-full max-w-7xl mb-6 sm:mb-8 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-5">
         <div className="flex items-center gap-4">
           <div className="p-3 bg-gradient-to-br from-indigo-500/20 to-cyan-500/10 rounded-2xl border border-indigo-500/20 backdrop-blur-md shadow-lg shadow-indigo-500/10">
             <LayoutGrid className="text-indigo-400 w-6 h-6 sm:w-7 sm:h-7" />
@@ -366,78 +366,86 @@ export default function Dashboard() {
         </div>
 
         {/* CONTROLES DE BRIEFING, PRIVACIDADE, PROJEÇÃO E MÊS */}
-        <div className="flex items-center gap-2 sm:gap-3 flex-wrap sm:flex-nowrap w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={handleAbrirBriefing}
-            disabled={briefingLoading}
-            title="Abrir Briefing Executivo do Dia (Clima, Mercado, Agenda, Finanças & Saúde)"
-            className="flex items-center justify-center gap-2 px-3.5 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl text-xs sm:text-sm font-bold bg-gradient-to-r from-cyan-500/20 to-indigo-500/20 hover:from-cyan-500/30 hover:to-indigo-500/30 text-cyan-200 border border-cyan-500/35 transition-all shadow-lg shadow-cyan-500/10 disabled:opacity-60 shrink-0"
-          >
-            {briefingLoading ? <Loader2 size={16} className="animate-spin text-cyan-300" /> : <Radar size={16} className="text-cyan-300" />}
-            <span>Briefing</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleAbrirRevisaoSemanal}
-            title="Abrir Revisão Semanal Executiva (últimos 7 dias vs semana anterior)"
-            className="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl text-xs sm:text-sm font-bold bg-white/5 hover:bg-indigo-500/20 text-indigo-200 border border-white/10 hover:border-indigo-400/35 transition-all shadow-lg shrink-0"
-          >
-            <CalendarRange size={15} className="text-indigo-300" />
-            <span>Semana</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setHideValues(!hideValues)}
-            title={hideValues ? "Mostrar valores" : "Ocultar valores"}
-            className="p-2 sm:p-2.5 rounded-xl sm:rounded-2xl bg-white/5 border border-white/10 text-slate-400 hover:text-white hover:bg-white/10 transition-all shadow-lg shrink-0"
-          >
-            {hideValues ? <EyeOff size={18} className="text-amber-400" /> : <Eye size={18} />}
-          </button>
-
-          <button 
-            onClick={() => setIsProjected(!isProjected)}
-            className={`flex-1 sm:flex-none items-center justify-center flex gap-2 px-4 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl text-xs sm:text-sm font-bold transition-all shadow-lg ${
-              isProjected 
-                ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-indigo-500/30 border border-indigo-500/50' 
-                : 'bg-white/5 text-slate-400 border border-white/10 hover:bg-white/10 hover:text-slate-200'
-            }`}
-          >
-            <Sparkles size={16} className={isProjected ? "animate-pulse" : ""} />
-            <span className="hidden sm:inline">{isProjected ? 'Projeção Ativa' : 'Visão Real'}</span>
-            <span className="sm:hidden">{isProjected ? 'Projeção' : 'Real'}</span>
-          </button>
-
-          {/* NAVEGADOR TEMPORAL */}
-          <div className="flex items-center gap-1.5 sm:gap-2 bg-white/5 border border-white/10 p-1.5 rounded-xl sm:rounded-2xl backdrop-blur-xl shadow-xl flex-1 sm:flex-none justify-between">
-            <button onClick={handlePrevMonth} className="p-2 hover:bg-white/10 rounded-xl text-slate-400 hover:text-white transition-colors">
-              <ChevronLeft size={18} />
+        <div className="flex flex-col sm:flex-row sm:flex-wrap xl:flex-nowrap items-stretch sm:items-center gap-2 sm:gap-2.5 w-full lg:w-auto">
+          {/* Linha 1 (mobile): Ações de IA + Privacidade */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleAbrirBriefing}
+              disabled={briefingLoading}
+              title="Abrir Briefing Executivo do Dia (Clima, Mercado, Agenda, Finanças & Saúde)"
+              className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-3.5 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl text-xs sm:text-sm font-bold bg-gradient-to-r from-cyan-500/20 to-indigo-500/20 hover:from-cyan-500/30 hover:to-indigo-500/30 text-cyan-200 border border-cyan-500/35 transition-all shadow-lg shadow-cyan-500/10 disabled:opacity-60 shrink-0"
+            >
+              {briefingLoading ? <Loader2 size={16} className="animate-spin text-cyan-300" /> : <Radar size={16} className="text-cyan-300" />}
+              <span>Briefing</span>
             </button>
-            
-            <div className="flex-1 flex justify-center relative min-w-[125px]" onClick={() => setIsPickerOpen(!isPickerOpen)}>
-              <div className="flex items-center justify-center gap-2 cursor-pointer py-1 px-2 hover:text-white transition-colors group">
-                <Calendar className="w-4 h-4 text-indigo-400 shrink-0" />
-                <span className="text-xs sm:text-sm font-bold text-slate-200 capitalize tracking-wide truncate group-hover:text-white transition-colors">
-                  {formattedMonthName}
-                </span>
+
+            <button
+              type="button"
+              onClick={handleAbrirRevisaoSemanal}
+              title="Abrir Revisão Semanal Executiva (últimos 7 dias vs semana anterior)"
+              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl text-xs sm:text-sm font-bold bg-white/5 hover:bg-indigo-500/20 text-indigo-200 border border-white/10 hover:border-indigo-400/35 transition-all shadow-lg shrink-0"
+            >
+              <CalendarRange size={15} className="text-indigo-300" />
+              <span>Semana</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setHideValues(!hideValues)}
+              title={hideValues ? "Mostrar valores" : "Ocultar valores"}
+              aria-label={hideValues ? "Mostrar valores" : "Ocultar valores"}
+              className="p-2 sm:p-2.5 rounded-xl sm:rounded-2xl bg-white/5 border border-white/10 text-slate-400 hover:text-white hover:bg-white/10 transition-all shadow-lg shrink-0"
+            >
+              {hideValues ? <EyeOff size={18} className="text-amber-400" /> : <Eye size={18} />}
+            </button>
+          </div>
+
+          {/* Linha 2 (mobile): Projeção + Navegador Mensal */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsProjected(!isProjected)}
+              className={`flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl text-xs sm:text-sm font-bold transition-all shadow-lg shrink-0 ${
+                isProjected
+                  ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-indigo-500/30 border border-indigo-500/50'
+                  : 'bg-white/5 text-slate-400 border border-white/10 hover:bg-white/10 hover:text-slate-200'
+              }`}
+            >
+              <Sparkles size={15} className={isProjected ? "animate-pulse" : ""} />
+              <span className="hidden sm:inline">{isProjected ? 'Projeção Ativa' : 'Visão Real'}</span>
+              <span className="sm:hidden">{isProjected ? 'Projeção' : 'Real'}</span>
+            </button>
+
+            {/* NAVEGADOR TEMPORAL */}
+            <div className="flex items-center gap-1 sm:gap-1.5 bg-white/5 border border-white/10 p-1 rounded-xl sm:rounded-2xl backdrop-blur-xl shadow-xl flex-1 sm:flex-none justify-between">
+              <button type="button" onClick={handlePrevMonth} aria-label="Mês anterior" className="p-1.5 sm:p-2 hover:bg-white/10 rounded-lg sm:rounded-xl text-slate-400 hover:text-white transition-colors">
+                <ChevronLeft size={17} />
+              </button>
+
+              <div className="flex-1 flex justify-center relative min-w-[115px] sm:min-w-[130px]" onClick={() => setIsPickerOpen(!isPickerOpen)}>
+                <div className="flex items-center justify-center gap-1.5 cursor-pointer py-1 px-1.5 hover:text-white transition-colors group">
+                  <Calendar className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                  <span className="text-xs sm:text-sm font-bold text-slate-200 capitalize tracking-wide truncate group-hover:text-white transition-colors">
+                    {formattedMonthName}
+                  </span>
+                </div>
+                {isPickerOpen && (
+                  <input
+                    type="month"
+                    value={formatToMonthInput(currentDatePointer)}
+                    onChange={handleMonthInputSelect}
+                    onBlur={() => setIsPickerOpen(false)}
+                    autoFocus
+                    className="absolute inset-0 opacity-0 cursor-pointer w-full h-full text-base"
+                  />
+                )}
               </div>
-              {isPickerOpen && (
-                <input 
-                  type="month" 
-                  value={formatToMonthInput(currentDatePointer)}
-                  onChange={handleMonthInputSelect}
-                  onBlur={() => setIsPickerOpen(false)}
-                  autoFocus
-                  className="absolute inset-0 opacity-0 cursor-pointer w-full h-full text-base"
-                />
-              )}
-            </div>
 
-            <button onClick={handleNextMonth} className="p-2 hover:bg-white/10 rounded-xl text-slate-400 hover:text-white transition-colors">
-              <ChevronRight size={18} />
-            </button>
+              <button type="button" onClick={handleNextMonth} aria-label="Próximo mês" className="p-1.5 sm:p-2 hover:bg-white/10 rounded-lg sm:rounded-xl text-slate-400 hover:text-white transition-colors">
+                <ChevronRight size={17} />
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -590,15 +598,15 @@ export default function Dashboard() {
           />
         </div>
 
-        {/* COLUNA ESQUERDA (POMODORO + GRÁFICOS) */}
-        <div className="lg:col-span-8 flex flex-col gap-5 sm:gap-6">
+        {/* COLUNA ESQUERDA NO DESKTOP (NO MOBILE VEM DEPOIS DO FOCO DE HOJE) */}
+        <div className="order-2 lg:order-1 lg:col-span-8 flex flex-col gap-5 sm:gap-6">
           
           <div className="w-full relative z-10 bg-black/20 rounded-[2.5rem] border border-white/5 p-1 shadow-inner">
             <PomodoroWidget />
           </div>
 
           {/* GRÁFICO COMPOSTO UNIFICADO */}
-          <div className="bg-gradient-to-b from-white/10 to-white/5 border border-white/10 p-4 sm:p-6 rounded-2xl sm:rounded-3xl backdrop-blur-xl shadow-2xl flex flex-col gap-5">
+          <div className="surface-secondary p-4 sm:p-6 rounded-2xl sm:rounded-3xl backdrop-blur-xl flex flex-col gap-5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-4">
               <div>
                 <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
@@ -675,11 +683,11 @@ export default function Dashboard() {
           <WeightChart data={pesoChartData} />
         </div>
 
-        {/* COLUNA DIREITA (AÇÃO RÁPIDA, ALERTAS FINANCEIROS, KANBAN E FEED) */}
-        <div className="lg:col-span-4 flex flex-col gap-5 sm:gap-6">
+        {/* COLUNA DIREITA NO DESKTOP (NO MOBILE APARECE LOGO APÓS OS 4 CARDS DE MÉTRICAS) */}
+        <div className="order-1 lg:order-2 lg:col-span-4 flex flex-col gap-5 sm:gap-6">
           
           {/* CARD 1: FOCO DE HOJE + CAPTURA RÁPIDA */}
-          <div className="bg-gradient-to-b from-white/10 to-white/5 border border-white/10 rounded-2xl sm:rounded-3xl p-5 sm:p-6 backdrop-blur-xl shadow-2xl flex flex-col gap-5">
+          <div className="surface-primary rounded-2xl sm:rounded-3xl p-5 sm:p-6 backdrop-blur-xl flex flex-col gap-5">
             <div className="flex items-center justify-between border-b border-white/10 pb-4">
               <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
                 <Target size={18} className="text-indigo-400" /> Foco de Hoje
