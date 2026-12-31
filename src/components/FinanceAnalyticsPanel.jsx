@@ -78,7 +78,8 @@ export default function FinanceAnalyticsPanel({
   hideValues,
   activeCategoryFilter = '',
   onSelectMonth,
-  onSelectCategory
+  onSelectCategory,
+  embedded = false
 }) {
   const [activeChart, setActiveChart] = useState('fluxo'); // 'fluxo' | 'patrimonio' | 'ritmo'
   const [isExpanded, setIsExpanded] = useState(true);
@@ -283,7 +284,13 @@ export default function FinanceAnalyticsPanel({
   };
 
   return (
-    <section className="w-full max-w-7xl mb-6 sm:mb-8 bg-gradient-to-b from-white/10 to-white/5 border border-white/10 rounded-2xl sm:rounded-3xl backdrop-blur-xl shadow-2xl overflow-hidden">
+    <section
+      className={
+        embedded
+          ? 'w-full overflow-hidden'
+          : 'w-full max-w-7xl mb-6 sm:mb-8 surface-secondary rounded-2xl sm:rounded-3xl backdrop-blur-xl overflow-hidden'
+      }
+    >
       {/* Cabeçalho do Painel */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 px-5 py-4 border-b border-white/10 bg-black/20">
         <div className="flex items-center justify-between md:justify-start gap-3">

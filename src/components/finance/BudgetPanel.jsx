@@ -18,7 +18,8 @@ export default function BudgetPanel({
   filterYear,
   hideValues,
   onAddTransaction,
-  onSelectCategory
+  onSelectCategory,
+  embedded = false
 }) {
   const budgets = useBudgetStore((s) => s.budgets);
   const setBudget = useBudgetStore((s) => s.setBudget);
@@ -72,7 +73,13 @@ export default function BudgetPanel({
   const formatMoney = (v) => (hideValues ? 'R$ •••••' : toBRL(v));
 
   return (
-    <div className="w-full max-w-7xl mb-6 bg-gradient-to-b from-white/[0.07] to-white/[0.03] border border-white/10 rounded-2xl sm:rounded-3xl p-4 sm:p-6 backdrop-blur-xl shadow-xl space-y-4">
+    <div
+      className={
+        embedded
+          ? 'p-4 sm:p-6 space-y-4'
+          : 'w-full max-w-7xl mb-6 surface-secondary rounded-2xl sm:rounded-3xl p-4 sm:p-6 backdrop-blur-xl space-y-4'
+      }
+    >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">

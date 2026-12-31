@@ -15,7 +15,7 @@ const parseBRNumber = (raw) => {
   return Number.isFinite(num) ? num : NaN;
 };
 
-export default function GoalsPanel({ hideValues, monthlyContribution = 0 }) {
+export default function GoalsPanel({ hideValues, monthlyContribution = 0, embedded = false }) {
   const goals = useGoalStore((s) => s.goals);
   const addGoal = useGoalStore((s) => s.addGoal);
   const contributeGoal = useGoalStore((s) => s.contributeGoal);
@@ -87,7 +87,13 @@ export default function GoalsPanel({ hideValues, monthlyContribution = 0 }) {
   const totalTarget = goals.reduce((acc, g) => acc + (Number(g.targetAmount) || 0), 0);
 
   return (
-    <div className="w-full max-w-7xl mb-6 bg-gradient-to-b from-white/[0.07] to-white/[0.03] border border-white/10 rounded-2xl sm:rounded-3xl p-4 sm:p-6 backdrop-blur-xl shadow-xl space-y-4">
+    <div
+      className={
+        embedded
+          ? 'p-4 sm:p-6 space-y-4'
+          : 'w-full max-w-7xl mb-6 surface-secondary rounded-2xl sm:rounded-3xl p-4 sm:p-6 backdrop-blur-xl space-y-4'
+      }
+    >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">

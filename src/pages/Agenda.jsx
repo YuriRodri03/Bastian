@@ -503,18 +503,6 @@ export default function Agenda() {
 
       <main className="w-full max-w-7xl flex-1 flex flex-col relative">
 
-        {/* BOTÃO FLUTUANTE (MOBILE) */}
-        {activeTab === 'calendar' && (
-          <button
-            type="button"
-            onClick={() => abrirModalNovoEvento(currentDate)}
-            aria-label="Novo evento"
-            className="sm:hidden fixed bottom-24 right-5 z-[90] w-14 h-14 bg-cyan-600 rounded-full shadow-[0_4px_20px_rgba(6,182,212,0.5)] flex items-center justify-center text-white hover:bg-cyan-500 active:scale-95 transition-all"
-          >
-            <Plus size={28} />
-          </button>
-        )}
-
         {/* ================= ABA 1: CALENDÁRIO (SIDEBAR + GRADE) ================= */}
         {activeTab === 'calendar' && (
           <>
@@ -535,7 +523,7 @@ export default function Agenda() {
 
             <div className="flex-1 min-w-0 flex flex-col">
               {/* BARRA DE NAVEGAÇÃO DO CALENDÁRIO */}
-              <div className="w-full flex flex-col md:flex-row justify-between items-center gap-4 bg-black/20 p-4 sm:p-5 border border-white/10 rounded-t-2xl sm:rounded-t-3xl transition-all">
+              <div className="w-full flex flex-col md:flex-row justify-between items-center gap-3 sm:gap-4 bg-black/25 p-4 sm:p-5 border border-white/10 rounded-t-2xl sm:rounded-t-3xl transition-all">
                 <div className="flex flex-col sm:flex-row items-center gap-3 sm:gap-5 w-full md:w-auto">
                   <h2 className="text-lg sm:text-xl font-bold text-white capitalize text-center sm:text-left min-w-[200px] flex items-center justify-center sm:justify-start gap-2">
                     {renderHeaderTitle()}
@@ -554,7 +542,7 @@ export default function Agenda() {
                   </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto justify-between sm:justify-end">
+                <div className="flex flex-col sm:flex-row items-center gap-2.5 sm:gap-3 w-full md:w-auto justify-between sm:justify-end">
                   <div className="flex bg-black/40 p-1 rounded-xl border border-white/10 w-full sm:w-auto">
                     {[
                       { id: 'month', label: 'Mês' },
@@ -576,7 +564,7 @@ export default function Agenda() {
                   <button
                     type="button"
                     onClick={() => abrirModalNovoEvento(currentDate)}
-                    className="hidden sm:flex lg:hidden items-center justify-center gap-1.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all shadow-lg shadow-cyan-500/20 shrink-0"
+                    className="flex lg:hidden w-full sm:w-auto items-center justify-center gap-1.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all shadow-lg shadow-cyan-500/20 shrink-0"
                   >
                     <Plus size={16} /> Novo Evento
                   </button>
