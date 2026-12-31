@@ -2,13 +2,14 @@
 import { supabase } from '../lib/supabase';
 import { BASTIAN_TOOL_DECLARATIONS, buildBastianSystemPrompt } from './bastian/toolSchemas';
 
-// Modelos "preview" mudam com frequência: confira a lista atual na documentação da Live API.
-// Pode ser trocado sem editar o código via VITE_GEMINI_LIVE_MODEL.
-const MODEL = import.meta.env.VITE_GEMINI_LIVE_MODEL || 'models/gemini-2.5-flash-native-audio-latest';
+// Modelo estável atual da Gemini Live API (v1beta).
+// Pode ser sobrescrito via VITE_GEMINI_LIVE_MODEL.
+const ENV_MODEL = (import.meta.env.VITE_GEMINI_LIVE_MODEL || '').trim();
+const DEFAULT_V1BETA_MODEL = 'models/gemini-live-1';
+const LEGACY_V1ALPHA_MODEL = 'models/gemini-2.5-flash-native-audio-latest';
 
 // Tokens efêmeros só funcionam neste endpoint "Constrained" (ver docs: ephemeral tokens)
 const WS_BASE = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage';
-const LIVE_API_VERSION = 'v1alpha';
 
 const CONNECT_TIMEOUT_MS = 10000;
 const MAX_RECONEXOES = 3;
@@ -20,20 +21,35 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const obterTokenEfemero = async () => {
   const { data, error } = await supabase.functions.invoke('gemini-live-token');
   if (error || !data?.token) throw new Error('Não foi possível obter o token da Gemini Live.');
-  return data.token;
+  // Edge function atualizada retorna apiVersion='v1beta' e recommendedModel='models/gemini-live-1'.
+  // Se o projeto ainda estiver rodando a versão anterior (v1alpha), mantém compatibilidade sem downtime.
+  const apiVersion = data.apiVersion || 'v1alpha';
+  const model =
+    ENV_MODEL ||
+    data.recommendedModel ||
+    (apiVersion === 'v1beta' ? DEFAULT_V1BETA_MODEL : LEGACY_V1ALPHA_MODEL);
+  return { token: data.token, apiVersion, model };
 };
 
-const montarUrl = async () => {
+const montarConexaoLive = async () => {
   try {
-    const token = await obterTokenEfemero();
-    return `${WS_BASE}.${LIVE_API_VERSION}.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(token)}`;
+    const { token, apiVersion, model } = await obterTokenEfemero();
+    return {
+      url: `${WS_BASE}.${apiVersion}.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(token)}`,
+      apiVersion,
+      model
+    };
   } catch (erro) {
     // Atalho só para desenvolvimento local. Remova VITE_GEMINI_API_KEY do ambiente de produção:
     // qualquer variável VITE_* pode ir parar no bundle público.
     const chaveDev = import.meta.env.DEV ? import.meta.env.VITE_GEMINI_API_KEY : null;
     if (!chaveDev) throw erro;
     console.warn('[Bastian Core] Usando chave direta (somente desenvolvimento).');
-    return `${WS_BASE}.${LIVE_API_VERSION}.GenerativeService.BidiGenerateContent?key=${chaveDev}`;
+    return {
+      url: `${WS_BASE}.v1beta.GenerativeService.BidiGenerateContent?key=${chaveDev}`,
+      apiVersion: 'v1beta',
+      model: ENV_MODEL || DEFAULT_V1BETA_MODEL
+    };
   }
 };
 
@@ -54,6 +70,8 @@ export class GeminiLiveConnection {
     this.chamadasCanceladas = new Set(); // ids que não devem mais receber resposta
 
     this.ws = null;
+    this.activeModel = ENV_MODEL || DEFAULT_V1BETA_MODEL;
+    this.activeApiVersion = 'v1beta';
     this.contexto = ''; // string ou função que devolve o snapshot atual do sistema
     this.encerradoPorMim = false;
     this.reconectando = false;
@@ -76,7 +94,9 @@ export class GeminiLiveConnection {
   }
 
   async abrirSocket() {
-    const url = await montarUrl();
+    const { url, apiVersion, model } = await montarConexaoLive();
+    this.activeApiVersion = apiVersion;
+    this.activeModel = model;
 
     await new Promise((resolve, reject) => {
       const ws = new WebSocket(url);
@@ -94,7 +114,7 @@ export class GeminiLiveConnection {
       this.resolverSetup = () => {
         pronto = true;
         clearTimeout(timer);
-        console.log('[Bastian Core] Sessão pronta.');
+        console.log(`[Bastian Core] Sessão pronta (${this.activeApiVersion} · ${this.activeModel}).`);
         resolve();
       };
 
@@ -179,10 +199,11 @@ export class GeminiLiveConnection {
 
     // Se foi passada uma função, o snapshot é refeito a cada (re)conexão e não fica velho
     const contextoDoSistema = typeof this.contexto === 'function' ? this.contexto() : this.contexto;
+    const voiceName = this.activeModel.includes('gemini-live-1') ? 'Fola' : 'Charon';
 
     const setupMensagem = {
       setup: {
-        model: MODEL,
+        model: this.activeModel,
 
         systemInstruction: {
           parts: [
@@ -209,7 +230,7 @@ export class GeminiLiveConnection {
         generationConfig: {
           responseModalities: ['AUDIO'],
           speechConfig: {
-            voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Charon' } }
+            voiceConfig: { prebuiltVoiceConfig: { voiceName } }
           }
         },
 

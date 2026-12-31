@@ -134,6 +134,12 @@ export const useBudgetStore = create((set, get) => ({
     set({ budgets: next });
   },
 
+  setBudgets: (budgets) => {
+    const safe = budgets && typeof budgets === 'object' && !Array.isArray(budgets) ? budgets : {};
+    writeBudgets(safe);
+    set({ budgets: safe });
+  },
+
   resetBudgets: () => {
     writeBudgets({});
     set({ budgets: {} });

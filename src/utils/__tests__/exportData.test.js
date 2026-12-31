@@ -37,27 +37,38 @@ describe('exportData utilities', () => {
     expect(lines[1]).toContain(';peso;Peso;78,4;kg');
   });
 
-  it('buildFullBackupJSON gera JSON estruturado com contadores e dados', () => {
+  it('buildFullBackupJSON gera JSON v2 estruturado com contadores e dados', () => {
     const raw = buildFullBackupJSON({
       transactions: [{ id: 1 }],
       agendaItems: [{ id: 2 }, { id: 3 }],
       inboxTasks: [],
       kanbanTasks: [{ id: 4 }],
       healthLogs: [],
-      fichasTreino: [{ id: 'a' }]
+      fichasTreino: [{ id: 'a' }],
+      budgets: { Mercado: 800 },
+      goals: [{ id: 'g1' }],
+      habits: [{ id: 'h1' }],
+      focusSessions: [{ id: 'p1' }],
+      workoutLoads: [{ id: 'w1' }]
     });
 
     const parsed = JSON.parse(raw);
     expect(parsed.app).toBe('Bastian');
-    expect(parsed.version).toBe(1);
+    expect(parsed.version).toBe(2);
     expect(parsed.counts).toEqual({
       transactions: 1,
       agendaItems: 2,
       inboxTasks: 0,
       kanbanTasks: 1,
       healthLogs: 0,
-      fichasTreino: 1
+      fichasTreino: 1,
+      budgets: 1,
+      goals: 1,
+      habits: 1,
+      focusSessions: 1,
+      workoutLoads: 1
     });
     expect(parsed.data.agendaItems).toHaveLength(2);
+    expect(parsed.data.budgets.Mercado).toBe(800);
   });
 });

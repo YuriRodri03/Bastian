@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Target, Dumbbell, Command, User, LogOut, Wallet, LayoutDashboard,
-  Bell, BellRing, BellOff, Search, Download, Brain, MessageSquareText
+  Bell, BellRing, BellOff, Search, Download, Upload, Brain, MessageSquareText
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
@@ -11,9 +11,15 @@ import { useInboxStore } from '../store/useInboxStore';
 import { useKanbanStore } from '../store/useKanbanStore';
 import { useFitnessStore } from '../store/useFitnessStore';
 import { useMemoryStore } from '../store/useMemoryStore';
+import { useBudgetStore } from '../store/useBudgetStore';
+import { useGoalStore } from '../store/useGoalStore';
+import { useHabitStore } from '../store/useHabitStore';
+import { usePomodoroStore } from '../store/usePomodoroStore';
+import { useWorkoutLoadStore } from '../store/useWorkoutLoadStore';
 import { useUiStore } from '../store/useUiStore';
 import { getLocalTodayISO } from '../store/storeHelpers';
 import { buildFullBackupJSON, downloadFile } from '../utils/exportData';
+import { parseAndValidateBackupJSON, restoreBackupPayload } from '../utils/restoreBackup';
 import { toast } from 'react-hot-toast';
 import { registrarPushNoCelular } from '../services/pushService';
 
@@ -26,7 +32,9 @@ export default function Navbar() {
 
   const [pushStatus, setPushStatus] = useState('default');
   const [profileOpen, setProfileOpen] = useState(false);
+  const [restoringBackup, setRestoringBackup] = useState(false);
   const profileRef = useRef(null);
+  const restoreInputRef = useRef(null);
 
   useEffect(() => {
     if ('Notification' in window) {
@@ -300,7 +308,12 @@ export default function Navbar() {
                           inboxTasks: useInboxStore.getState().inboxTasks,
                           kanbanTasks: useKanbanStore.getState().tasks,
                           healthLogs: useFitnessStore.getState().healthLogs,
-                          fichasTreino: useFitnessStore.getState().fichasTreino
+                          fichasTreino: useFitnessStore.getState().fichasTreino,
+                          budgets: useBudgetStore.getState().budgets,
+                          goals: useGoalStore.getState().goals,
+                          habits: useHabitStore.getState().habits,
+                          focusSessions: usePomodoroStore.getState().focusSessions,
+                          workoutLoads: useWorkoutLoadStore.getState().sessions
                         });
                         downloadFile(json, `bastian-backup-${getLocalTodayISO()}.json`, 'application/json;charset=utf-8');
                         toast.success('Backup completo baixado em JSON!');
@@ -310,6 +323,15 @@ export default function Navbar() {
                     >
                       <Download className="w-3.5 h-3.5" />
                       Baixar backup (JSON)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={restoringBackup}
+                      onClick={() => restoreInputRef.current?.click()}
+                      className="w-full flex items-center gap-2 px-2 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/10 rounded-lg transition-colors disabled:opacity-50"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      {restoringBackup ? 'Restaurando backup...' : 'Restaurar backup (JSON)'}
                     </button>
                     <div className="pt-1 border-t border-slate-800">
                       <button
@@ -327,6 +349,46 @@ export default function Navbar() {
                   </div>
                 )}
               </div>
+              <input
+                ref={restoreInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  setRestoringBackup(true);
+                  const toastId = toast.loading('Validando e restaurando backup JSON...');
+                  try {
+                    const text = await file.text();
+                    const parsed = parseAndValidateBackupJSON(text);
+                    const result = await restoreBackupPayload(parsed, {
+                      financeStore: useFinanceStore.getState(),
+                      agendaStore: useAgendaStore.getState(),
+                      inboxStore: useInboxStore.getState(),
+                      kanbanStore: useKanbanStore.getState(),
+                      fitnessStore: useFitnessStore.getState(),
+                      budgetStore: useBudgetStore.getState(),
+                      goalStore: useGoalStore.getState(),
+                      habitStore: useHabitStore.getState(),
+                      pomodoroStore: usePomodoroStore.getState(),
+                      workoutLoadStore: useWorkoutLoadStore.getState()
+                    });
+                    toast.success(
+                      `Backup restaurado: ${result.totalRestored} item(ns) importado(s)${
+                        result.totalSkipped > 0 ? ` (${result.totalSkipped} já existente(s) pulado(s))` : ''
+                      }.`,
+                      { id: toastId, duration: 5000 }
+                    );
+                    setProfileOpen(false);
+                  } catch (err) {
+                    toast.error(err?.message || 'Erro ao restaurar arquivo de backup.', { id: toastId });
+                  } finally {
+                    setRestoringBackup(false);
+                  }
+                }}
+              />
             </div>
 
           </div>

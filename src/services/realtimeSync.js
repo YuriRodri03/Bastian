@@ -6,6 +6,7 @@ import { useInboxStore } from '../store/useInboxStore';
 import { useKanbanStore } from '../store/useKanbanStore';
 import { useFitnessStore } from '../store/useFitnessStore';
 import { useMemoryStore } from '../store/useMemoryStore';
+import { hydratePreferencesFromCloud } from './preferencesSync';
 
 const DEBOUNCE_MS = 400;
 
@@ -15,7 +16,8 @@ const TABLE_REFRESHERS = {
   inbox_tasks: () => useInboxStore.getState().fetchInboxTasks?.(),
   kanban_tasks: () => useKanbanStore.getState().fetchKanbanTasks?.(),
   health_logs: () => useFitnessStore.getState().fetchHealthLogs?.(),
-  user_memories: () => useMemoryStore.getState().fetchMemories?.()
+  user_memories: () => useMemoryStore.getState().fetchMemories?.(),
+  user_preferences: (uid) => hydratePreferencesFromCloud(uid)
 };
 
 /**
@@ -38,7 +40,7 @@ export const iniciarRealtimeSync = (userId) => {
 
     const timer = setTimeout(() => {
       timers.delete(table);
-      refresher();
+      refresher(userId);
     }, DEBOUNCE_MS);
 
     timers.set(table, timer);
