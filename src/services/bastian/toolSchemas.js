@@ -178,7 +178,10 @@ export const BASTIAN_TOOL_DECLARATIONS = [
             'pomodoro_modo',
             'modo_privacidade',
             'stage_fechar',
-            'abrir_memorias'
+            'abrir_memorias',
+            'abrir_hud',
+            'fechar_hud',
+            'abrir_diagnostico'
           ],
           description: 'Ação de controle do sistema.'
         },
@@ -323,6 +326,48 @@ export const BASTIAN_TOOL_DECLARATIONS = [
         }
       },
       required: ['protocolo']
+    }
+  },
+
+  // FERRAMENTA 12: SIMULADOR PREDITIVO "E SE...?"
+  {
+    name: 'simular_cenario',
+    description:
+      'Roda uma simulação financeira preditiva e exibe gráfico no Stage: "compra_parcelada" (impacto de uma compra à vista/parcelada no fluxo de caixa e metas) ou "investimento" (projeção de juros compostos com aportes mensais e taxa anual/CDI).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        tipo: {
+          type: 'STRING',
+          enum: ['compra_parcelada', 'investimento'],
+          description: 'Tipo de simulação.'
+        },
+        descricao: {
+          type: 'STRING',
+          description: 'Nome do cenário ou item (ex.: "Notebook", "Reserva CDI").'
+        },
+        valor: {
+          type: 'NUMBER',
+          description: 'Valor total da compra (para compra_parcelada) ou valor inicial (para investimento).'
+        },
+        parcelas: {
+          type: 'NUMBER',
+          description: 'Quantidade de parcelas (padrão 1, para compra_parcelada).'
+        },
+        aporte_mensal: {
+          type: 'NUMBER',
+          description: 'Aporte mensal em reais (para investimento).'
+        },
+        meses: {
+          type: 'NUMBER',
+          description: 'Prazo em meses (para investimento, padrão 24).'
+        },
+        taxa_anual: {
+          type: 'NUMBER',
+          description: 'Taxa de juros anual % (para investimento, padrão 13.75).'
+        }
+      },
+      required: ['tipo']
     }
   }
 ];

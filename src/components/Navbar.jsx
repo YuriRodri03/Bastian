@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   Target, Dumbbell, Command, User, LogOut, Wallet, LayoutDashboard,
   Bell, BellRing, BellOff, Search, Download, Upload, Brain, MessageSquareText,
-  Volume2, VolumeX
+  Volume2, VolumeX, Monitor, PictureInPicture2, Activity
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
@@ -17,10 +17,12 @@ import { useGoalStore } from '../store/useGoalStore';
 import { useHabitStore } from '../store/useHabitStore';
 import { usePomodoroStore } from '../store/usePomodoroStore';
 import { useWorkoutLoadStore } from '../store/useWorkoutLoadStore';
+import { useStageStore } from '../store/useStageStore';
 import { useUiStore } from '../store/useUiStore';
 import { getLocalTodayISO } from '../store/storeHelpers';
 import { buildFullBackupJSON, downloadFile } from '../utils/exportData';
 import { parseAndValidateBackupJSON, restoreBackupPayload } from '../utils/restoreBackup';
+import { openFloatingPiP, isDocumentPiPSupported } from '../services/pipService';
 import { toast } from 'react-hot-toast';
 import { registrarPushNoCelular } from '../services/pushService';
 
@@ -30,6 +32,7 @@ export default function Navbar() {
   const memoriesCount = useMemoryStore((s) => s.memories.length);
   const openMemoryModal = useUiStore((s) => s.openMemoryModal);
   const openChatDrawer = useUiStore((s) => s.openChatDrawer);
+  const openHudMode = useUiStore((s) => s.openHudMode);
   const hudSoundEnabled = useUiStore((s) => s.hudSoundEnabled);
   const toggleHudSound = useUiStore((s) => s.toggleHudSound);
 
@@ -307,6 +310,46 @@ export default function Navbar() {
                       <span className={hudSoundEnabled ? 'text-cyan-400 font-medium' : 'text-slate-500'}>
                         {hudSoundEnabled ? 'Ligado' : 'Mudo'}
                       </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileOpen(false);
+                        openHudMode();
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-2 py-1.5 text-xs font-medium text-cyan-300 hover:bg-cyan-500/10 rounded-lg transition-colors"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Monitor className="w-3.5 h-3.5" />
+                        Modo HUD (Tela Cheia)
+                      </span>
+                      <span className="font-mono text-[9px] text-slate-500">⇧⌃H</span>
+                    </button>
+                    {isDocumentPiPSupported() && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setProfileOpen(false);
+                          const res = await openFloatingPiP();
+                          if (!res.ok) toast.error(res.message);
+                          else toast.success('Mini-janela flutuante do Bastian aberta!');
+                        }}
+                        className="w-full flex items-center gap-2 px-2 py-1.5 text-xs font-medium text-indigo-300 hover:bg-indigo-500/10 rounded-lg transition-colors"
+                      >
+                        <PictureInPicture2 className="w-3.5 h-3.5" />
+                        Janela Flutuante (Sempre no Topo)
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileOpen(false);
+                        useStageStore.getState().openStage('diagnostics', {}, 'Diagnóstico dos Sistemas');
+                      }}
+                      className="w-full flex items-center gap-2 px-2 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/10 rounded-lg transition-colors"
+                    >
+                      <Activity className="w-3.5 h-3.5" />
+                      Diagnóstico &amp; Telemetria
                     </button>
                     <button
                       type="button"

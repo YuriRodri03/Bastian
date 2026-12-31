@@ -8,8 +8,10 @@ import { useUiStore } from '../store/useUiStore';
 import BriefingView from './stage/BriefingView';
 import WeeklyReviewView from './stage/WeeklyReviewView';
 import DayWrapView from './stage/DayWrapView';
+import ScenarioView from './stage/ScenarioView';
+import DiagnosticsView from './stage/DiagnosticsView';
 import {
-  X, Sun, Cloud, CloudRain, CloudSun, Droplets, Thermometer, Moon,
+  X, Sun, Cloud, CloudRain, CloudSun, Droplets, Thermometer, Moon, Activity,
   TrendingUp, TrendingDown, Landmark, Coins, Newspaper, ExternalLink,
   Wallet, PiggyBank, Clock, ArrowRight, Eye, EyeOff, Sparkles, MapPin,
   Calendar, CalendarCheck, CheckSquare, Kanban, Check, RefreshCw
@@ -658,6 +660,8 @@ const ProdutividadeView = ({ data, onNavigate }) => {
 const STAGE_META = {
   briefing: { label: 'Briefing Executivo', icon: Sparkles, accent: 'text-cyan-300 bg-cyan-500/15 border-cyan-500/35' },
   day_wrap: { label: 'Encerramento do Dia', icon: Moon, accent: 'text-purple-300 bg-purple-500/15 border-purple-500/35' },
+  scenario: { label: 'Simulador "E se...?"', icon: TrendingUp, accent: 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35' },
+  diagnostics: { label: 'Diagnóstico dos Sistemas', icon: Activity, accent: 'text-cyan-300 bg-cyan-500/15 border-cyan-500/35' },
   clima: { label: 'Clima em Tempo Real', icon: CloudSun, accent: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/30' },
   mercado: { label: 'Cotações & Juros', icon: Coins, accent: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/30' },
   noticias: { label: 'Radar de Notícias', icon: Newspaper, accent: 'text-indigo-400 bg-indigo-500/15 border-indigo-500/30' },
@@ -731,6 +735,8 @@ export default function BastianStage() {
         {viewType === 'briefing' && <BriefingView data={payload} onNavigate={handleGoTo} />}
         {viewType === 'weekly_review' && <WeeklyReviewView data={payload} onNavigate={handleGoTo} />}
         {viewType === 'day_wrap' && <DayWrapView data={payload} onNavigate={handleGoTo} />}
+        {viewType === 'scenario' && <ScenarioView data={payload} />}
+        {viewType === 'diagnostics' && <DiagnosticsView />}
         {viewType === 'clima' && <ClimaView data={payload} />}
         {viewType === 'mercado' && <MercadoView data={payload} />}
         {viewType === 'noticias' && <NoticiasView data={payload} />}
