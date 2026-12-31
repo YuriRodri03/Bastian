@@ -37,6 +37,8 @@ import {
   playRestBeep
 } from '../components/fitness/treinoHelpers';
 import { Kpi, DeleteButton, HistoryLogCard } from '../components/fitness/HistoryLogCard';
+import GuidedWorkoutModal from '../components/fitness/GuidedWorkoutModal';
+import LoadProgressionChart from '../components/fitness/LoadProgressionChart';
 
 export default function Treino() {
   const {
@@ -47,6 +49,7 @@ export default function Treino() {
   } = useFitnessStore();
 
   const [activeTab, setActiveTab] = useState('fisico');
+  const [guidedFicha, setGuidedFicha] = useState(null);
 
   /* ------------------------------ Toast e ações ------------------------------ */
 
@@ -239,10 +242,12 @@ export default function Treino() {
     setCheckedExercises((prev) => ({ ...prev, [exKey]: !prev[exKey] }));
   };
 
-  const handleConcluirTreino = (ficha) => {
-    const duracaoNum = Math.min(600, Math.max(1, parseInt(workoutDuration, 10) || 50));
+  const handleConcluirTreino = (ficha, overrideDuration = null) => {
+    const duracaoNum = overrideDuration !== null
+      ? Math.min(600, Math.max(1, parseInt(overrideDuration, 10) || 1))
+      : Math.min(600, Math.max(1, parseInt(workoutDuration, 10) || 50));
 
-    guarded(`concluir-${ficha.id}`, async () => {
+    return guarded(`concluir-${ficha.id}`, async () => {
       await concluirFichaTreino(ficha.id, duracaoNum);
 
       setCheckedExercises((prev) => {
@@ -976,6 +981,14 @@ export default function Treino() {
                               <>
                                 <button
                                   type="button"
+                                  onClick={() => setGuidedFicha(ficha)}
+                                  title="Iniciar Modo Treino Guiado com cronômetro, descanso e registro de cargas"
+                                  className="flex-1 sm:flex-none px-3 py-2 bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-500/30 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all"
+                                >
+                                  <Play size={14} fill="currentColor" /> Guiar
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => handleConcluirTreino(ficha)}
                                   disabled={Boolean(savingKey)}
                                   className="flex-1 sm:flex-none px-3.5 py-2 bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-60 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all"
@@ -1256,54 +1269,58 @@ export default function Treino() {
               </div>
             </div>
           ) : (
-            <div className="bg-gradient-to-b from-white/10 to-white/5 border border-white/10 p-5 sm:p-6 rounded-3xl backdrop-blur-xl shadow-2xl flex flex-col gap-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-4">
-                <div>
-                  <h2 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
-                    <TrendingUp size={18} className="text-cyan-400" /> Curva de Evolução: <span className="text-cyan-300">{selectedMetricChart}</span>
-                  </h2>
-                  <p className="text-[11px] text-slate-400">Últimos 12 registros da métrica selecionada</p>
+            <>
+              <div className="bg-gradient-to-b from-white/10 to-white/5 border border-white/10 p-5 sm:p-6 rounded-3xl backdrop-blur-xl shadow-2xl flex flex-col gap-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-4">
+                  <div>
+                    <h2 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                      <TrendingUp size={18} className="text-cyan-400" /> Curva de Evolução: <span className="text-cyan-300">{selectedMetricChart}</span>
+                    </h2>
+                    <p className="text-[11px] text-slate-400">Últimos 12 registros da métrica selecionada</p>
+                  </div>
+
+                  <select
+                    aria-label="Métrica do gráfico"
+                    value={selectedMetricChart}
+                    onChange={(e) => setSelectedMetricChart(e.target.value)}
+                    className="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-base sm:text-xs font-bold text-slate-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
+                  >
+                    {MEDIDAS.map((m) => (
+                      <option key={m.nome} value={m.nome} className="bg-slate-900">{m.nome}</option>
+                    ))}
+                  </select>
                 </div>
 
-                <select
-                  aria-label="Métrica do gráfico"
-                  value={selectedMetricChart}
-                  onChange={(e) => setSelectedMetricChart(e.target.value)}
-                  className="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-base sm:text-xs font-bold text-slate-200 focus:outline-none focus:border-cyan-500 cursor-pointer"
-                >
-                  {MEDIDAS.map((m) => (
-                    <option key={m.nome} value={m.nome} className="bg-slate-900">{m.nome}</option>
-                  ))}
-                </select>
+                <div className="h-48 sm:h-56 w-full">
+                  {chartEvolutionData.length === 0 ? (
+                    <div className="h-full flex items-center justify-center text-slate-500 text-xs sm:text-sm border border-dashed border-white/10 rounded-2xl text-center px-4">
+                      Sem registros históricos para "{selectedMetricChart}".
+                    </div>
+                  ) : (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={chartEvolutionData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                        <defs>
+                          <linearGradient id="colorMetric" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#22d3ee" stopOpacity={0.35} />
+                            <stop offset="95%" stopColor="#22d3ee" stopOpacity={0} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" vertical={false} />
+                        <XAxis dataKey="data" stroke="#ffffff40" fontSize={10} tickLine={false} axisLine={false} />
+                        <YAxis domain={['auto', 'auto']} stroke="#ffffff40" fontSize={10} tickLine={false} axisLine={false} />
+                        <RechartsTooltip
+                          contentStyle={{ backgroundColor: '#0f172a', borderColor: '#ffffff1a', borderRadius: '12px', fontSize: '12px' }}
+                          formatter={(val, name, props) => [`${val} ${props.payload.unidade}`, selectedMetricChart]}
+                        />
+                        <Area type="monotone" dataKey="valor" stroke="#22d3ee" strokeWidth={2.5} fillOpacity={1} fill="url(#colorMetric)" />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  )}
+                </div>
               </div>
 
-              <div className="h-48 sm:h-56 w-full">
-                {chartEvolutionData.length === 0 ? (
-                  <div className="h-full flex items-center justify-center text-slate-500 text-xs sm:text-sm border border-dashed border-white/10 rounded-2xl text-center px-4">
-                    Sem registros históricos para "{selectedMetricChart}".
-                  </div>
-                ) : (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={chartEvolutionData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="colorMetric" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#22d3ee" stopOpacity={0.35} />
-                          <stop offset="95%" stopColor="#22d3ee" stopOpacity={0} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" vertical={false} />
-                      <XAxis dataKey="data" stroke="#ffffff40" fontSize={10} tickLine={false} axisLine={false} />
-                      <YAxis domain={['auto', 'auto']} stroke="#ffffff40" fontSize={10} tickLine={false} axisLine={false} />
-                      <RechartsTooltip
-                        contentStyle={{ backgroundColor: '#0f172a', borderColor: '#ffffff1a', borderRadius: '12px', fontSize: '12px' }}
-                        formatter={(val, name, props) => [`${val} ${props.payload.unidade}`, selectedMetricChart]}
-                      />
-                      <Area type="monotone" dataKey="valor" stroke="#22d3ee" strokeWidth={2.5} fillOpacity={1} fill="url(#colorMetric)" />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                )}
-              </div>
-            </div>
+              <LoadProgressionChart />
+            </>
           )}
 
           {/* HISTÓRICO AGRUPADO POR DIA */}
@@ -1394,6 +1411,17 @@ export default function Treino() {
           </div>
         </div>
       </main>
+
+      {guidedFicha && (
+        <GuidedWorkoutModal
+          ficha={guidedFicha}
+          onClose={() => setGuidedFicha(null)}
+          onCompleteWorkout={(ficha, durationMinutes) => handleConcluirTreino(ficha, durationMinutes)}
+          onUpdateFichaLoads={(fichaId, updatedExercicios) =>
+            updateFichaTreino(fichaId, { exercicios: updatedExercicios })
+          }
+        />
+      )}
     </div>
   );
 }

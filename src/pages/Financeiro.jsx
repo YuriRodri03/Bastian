@@ -4,6 +4,8 @@ import { useFinanceStore } from '../store/useFinanceStore';
 import { useFinanceMetrics } from '../hooks/useFinanceMetrics';
 import FinanceAnalyticsPanel from '../components/FinanceAnalyticsPanel';
 import BudgetPanel from '../components/finance/BudgetPanel';
+import GoalsPanel from '../components/finance/GoalsPanel';
+import StatementImportModal from '../components/finance/StatementImportModal';
 import { toBRL, sumCents, labelCls, inputCls } from '../components/finance/financeShared';
 import { Money, CustomTooltip, SummaryCard } from '../components/finance/FinancePrimitives';
 import FaturaModal from '../components/finance/FaturaModal';
@@ -27,7 +29,7 @@ import {
   PieChart as PieChartIcon, TrendingUp, TrendingDown, Calendar,
   Clock, Filter, CreditCard, RefreshCw, Coins,
   Eye, EyeOff, Sparkles, PiggyBank, Landmark as Bank, Search, Repeat,
-  Download, Camera
+  Download, Camera, Upload
 } from 'lucide-react';
 import { transactionsToCSV, downloadFile } from '../utils/exportData';
 import { fileToCompressedBase64 } from '../utils/imageUtils';
@@ -71,6 +73,7 @@ export default function Financeiro() {
   const [cartItemValue, setCartItemValue] = useState('');
   const [faturaModal, setFaturaModal] = useState(null);
   const [baixaModalTx, setBaixaModalTx] = useState(null);
+  const [statementModalOpen, setStatementModalOpen] = useState(false);
 
   // ESTADOS GERAIS, PRIVACIDADE E FILTROS
   const [isProjected, setIsProjected] = useState(false);
@@ -346,6 +349,17 @@ export default function Financeiro() {
 
           <button
             type="button"
+            onClick={() => setStatementModalOpen(true)}
+            title="Importar extrato bancário (CSV ou OFX)"
+            aria-label="Importar extrato CSV ou OFX"
+            className="flex items-center gap-1.5 px-3 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-xs font-bold transition-all shadow-lg shrink-0"
+          >
+            <Upload size={16} className="text-emerald-300" />
+            <span className="hidden sm:inline">Extrato</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               const suffix = `${filterYear === 'all' ? 'historico' : filterYear}${filterMonth === 'all' ? '' : `-${filterMonth}`}`;
               downloadFile(
@@ -507,6 +521,12 @@ export default function Financeiro() {
         hideValues={hideValues}
         onAddTransaction={addTransaction}
         onSelectCategory={(cat) => setSearchTerm(cat)}
+      />
+
+      {/* Metas Financeiras (Caixinhas) com Projeção em Meses */}
+      <GoalsPanel
+        hideValues={hideValues}
+        monthlyContribution={displayBalancoMensal}
       />
 
       <div className="w-full max-w-7xl grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
@@ -1010,6 +1030,13 @@ export default function Financeiro() {
           onConfirm={(updatedTx) => runAction(() => updateTransaction(updatedTx))}
         />
       )}
+
+      <StatementImportModal
+        isOpen={statementModalOpen}
+        onClose={() => setStatementModalOpen(false)}
+        existingTransactions={transactions}
+        onAddTransaction={addTransaction}
+      />
     </div>
   );
 }
