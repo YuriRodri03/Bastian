@@ -1,9 +1,7 @@
 // public/sw.js
-const SHELL_CACHE = 'bastian-shell-v1';
-const ASSETS_CACHE = 'bastian-assets-v1';
+const SHELL_CACHE = 'bastian-shell-v2';
+const ASSETS_CACHE = 'bastian-assets-v2';
 const PRECACHE_URLS = [
-  '/',
-  '/index.html',
   '/manifest.json',
   '/favicon.svg',
   '/icon-192x192.png',
@@ -46,7 +44,7 @@ self.addEventListener('fetch', (event) => {
   // Navegação SPA: Network-First com fallback para /index.html em modo offline
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-cache' })
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
@@ -59,13 +57,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Bundles com hash em /assets/: Cache-First (imutáveis entre deploys)
+  // Bundles com hash em /assets/: Cache-First, mas NUNCA aceita nem grava resposta HTML (fallback de 404 após deploy)
   if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
       caches.match(request).then((cached) => {
-        if (cached) return cached;
+        const cachedType = (cached?.headers?.get('content-type') || '').toLowerCase();
+        if (cached && !cachedType.includes('text/html')) return cached;
+
         return fetch(request).then((response) => {
-          if (response.ok) {
+          const contentType = (response.headers.get('content-type') || '').toLowerCase();
+          if (response.ok && !contentType.includes('text/html')) {
             const copy = response.clone();
             caches.open(ASSETS_CACHE).then((cache) => cache.put(request, copy));
           }
