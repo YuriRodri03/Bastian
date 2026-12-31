@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useFinanceStore } from '../store/useFinanceStore';
 import { useFitnessStore } from '../store/useFitnessStore';
 import { useAgendaStore } from '../store/useAgendaStore'; 
@@ -13,7 +14,8 @@ import {
   Wallet, Dumbbell, Calendar as CalendarIcon, TrendingUp, TrendingDown, 
   ChevronLeft, ChevronRight, Calendar, Target, CheckSquare, Clock, 
   BarChart3, LayoutGrid, Sparkles, Eye, EyeOff, PiggyBank, Plus, 
-  AlertCircle, AlertTriangle, CheckCircle2, Layers, Radar, Loader2
+  AlertCircle, AlertTriangle, CheckCircle2, Layers, Radar, Loader2,
+  MessageSquareText
 } from 'lucide-react';
 import { 
   ComposedChart, Line, Bar, XAxis, YAxis, CartesianGrid, 
@@ -63,12 +65,14 @@ const CustomFinanceTooltip = ({ active, payload, label, hideValues }) => {
 };
 
 export default function Dashboard() {
+  const navigate = useNavigate();
   const { transactions, fetchTransactions, toggleTransactionStatus } = useFinanceStore();
   const { healthLogs, fichasTreino, fetchHealthLogs } = useFitnessStore();
   const { agendaItems, fetchAgendaItems } = useAgendaStore();
   const { inboxTasks, fetchInboxTasks, addInboxTask, toggleInboxTask } = useInboxStore();
   const { tasks: kanbanTasks, fetchKanbanTasks } = useKanbanStore();
   const openStage = useStageStore((s) => s.openStage);
+  const openChatDrawer = useUiStore((s) => s.openChatDrawer);
 
   const currentYear = new Date().getFullYear().toString();
   const currentMonth = String(new Date().getMonth() + 1).padStart(2, '0');
@@ -420,18 +424,18 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* RADAR PROATIVO DO BASTIAN (INSIGHTS CRUZADOS) */}
+      {/* RADAR PROATIVO DO BASTIAN (INSIGHTS CRUZADOS CLICÁVEIS) */}
       {insightsProativos.length > 0 && (
         <div className="w-full max-w-7xl mb-6 grid grid-cols-1 md:grid-cols-3 gap-3">
           {insightsProativos.slice(0, 3).map((ins) => {
             const cls =
               ins.severidade === 'critico'
-                ? 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+                ? 'bg-rose-500/10 border-rose-500/30 hover:border-rose-400/50 text-rose-200'
                 : ins.severidade === 'atencao'
-                  ? 'bg-amber-500/10 border-amber-500/25 text-amber-100'
+                  ? 'bg-amber-500/10 border-amber-500/25 hover:border-amber-400/50 text-amber-100'
                   : ins.severidade === 'positivo'
-                    ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-100'
-                    : 'bg-cyan-500/10 border-cyan-500/25 text-cyan-100';
+                    ? 'bg-emerald-500/10 border-emerald-500/25 hover:border-emerald-400/50 text-emerald-100'
+                    : 'bg-cyan-500/10 border-cyan-500/25 hover:border-cyan-400/50 text-cyan-100';
             const Icon =
               ins.severidade === 'critico'
                 ? AlertCircle
@@ -441,16 +445,27 @@ export default function Dashboard() {
                     ? CheckCircle2
                     : Sparkles;
             return (
-              <div
+              <button
                 key={ins.id}
-                className={`rounded-2xl border px-4 py-3 backdrop-blur-md flex items-start gap-3 shadow-lg ${cls}`}
+                type="button"
+                onClick={() =>
+                  openChatDrawer(
+                    `Analise este alerta do meu Radar Proativo e sugira o melhor próximo passo prático: "${ins.titulo}" — ${ins.detalhe}`
+                  )
+                }
+                title="Clique para analisar este alerta com o Bastian IA"
+                className={`group text-left rounded-2xl border px-4 py-3 backdrop-blur-md flex items-start gap-3 shadow-lg transition-all hover:-translate-y-0.5 cursor-pointer ${cls}`}
               >
                 <Icon size={16} className="shrink-0 mt-0.5 opacity-90" />
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="text-xs font-bold leading-snug">{ins.titulo}</div>
                   <p className="text-[11px] opacity-80 leading-relaxed mt-0.5">{ins.detalhe}</p>
+                  <span className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-semibold opacity-70 group-hover:opacity-100 transition-opacity">
+                    <MessageSquareText size={11} />
+                    Analisar com Bastian
+                  </span>
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>
@@ -458,7 +473,7 @@ export default function Dashboard() {
 
       <main className="w-full max-w-7xl grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
         
-        {/* BLOCO SUPERIOR: 4 CARDS DE MÉTRICAS SINCRONIZADOS */}
+        {/* BLOCO SUPERIOR: 4 CARDS DE MÉTRICAS SINCRONIZADOS E CLICÁVEIS */}
         <div className="lg:col-span-12 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
           
           {/* 1. SALDO EM CONTA + FLUXO DO MÊS */}
@@ -466,6 +481,7 @@ export default function Dashboard() {
             title={isProjected ? "Saldo em Conta (Proj)" : "Saldo em Conta"} 
             icon={Wallet} 
             colorClass="text-indigo-400"
+            onClick={() => navigate('/financeiro')}
             mainValue={formatMoneyUI(displaySaldoGlobal)}
             subtext={
               <span className="text-[10px] sm:text-xs font-semibold text-slate-400 mt-1 block truncate">
@@ -493,6 +509,7 @@ export default function Dashboard() {
             title="Total Investido" 
             icon={PiggyBank} 
             colorClass="text-emerald-400"
+            onClick={() => navigate('/financeiro')}
             mainValue={formatMoneyUI(displayTotalInvestido)}
             subtext={
               <span className="text-[10px] sm:text-xs font-semibold text-slate-400 mt-1 block truncate">
@@ -511,6 +528,7 @@ export default function Dashboard() {
             title="Treinos no Mês" 
             icon={Dumbbell} 
             colorClass="text-cyan-400"
+            onClick={() => navigate('/treino')}
             mainValue={<>{totalTreinos} <span className="text-xs sm:text-sm font-medium text-slate-400 ml-1">sessões</span></>}
             subtext={
               <span className="text-[10px] sm:text-xs text-slate-400 mt-1 block truncate">
@@ -529,6 +547,7 @@ export default function Dashboard() {
             title="Execução Diária" 
             icon={Target} 
             colorClass="text-purple-400"
+            onClick={() => navigate('/agenda')}
             mainValue={`${porcentagemProgresso}%`}
             subtext={
               <span className="flex items-center gap-1.5 mt-1">
