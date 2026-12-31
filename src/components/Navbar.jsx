@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   Target, Dumbbell, Command, User, LogOut, Wallet, LayoutDashboard,
   Bell, BellRing, BellOff, Search, Download, Upload, Brain, MessageSquareText,
-  Volume2, VolumeX, Monitor, PictureInPicture2, Activity
+  Volume2, VolumeX, Monitor, PictureInPicture2, Activity, Pin, Power, Minimize2
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
@@ -23,6 +23,14 @@ import { getLocalTodayISO } from '../store/storeHelpers';
 import { buildFullBackupJSON, downloadFile } from '../utils/exportData';
 import { parseAndValidateBackupJSON, restoreBackupPayload } from '../utils/restoreBackup';
 import { openFloatingPiP, isDocumentPiPSupported } from '../services/pipService';
+import {
+  isDesktopApp,
+  getDesktopInfo,
+  toggleDesktopAlwaysOnTop,
+  setDesktopAutostart,
+  hideDesktopToTray,
+  DESKTOP_RELEASE_URL
+} from '../services/desktopBridge';
 import { toast } from 'react-hot-toast';
 import { registrarPushNoCelular } from '../services/pushService';
 
@@ -39,8 +47,17 @@ export default function Navbar() {
   const [pushStatus, setPushStatus] = useState('default');
   const [profileOpen, setProfileOpen] = useState(false);
   const [restoringBackup, setRestoringBackup] = useState(false);
+  const [desktopInfo, setDesktopInfo] = useState(null);
+  const desktopNative = isDesktopApp();
   const profileRef = useRef(null);
   const restoreInputRef = useRef(null);
+
+  useEffect(() => {
+    if (!desktopNative || !profileOpen) return;
+    getDesktopInfo()
+      .then((info) => setDesktopInfo(info))
+      .catch(() => {});
+  }, [desktopNative, profileOpen]);
 
   useEffect(() => {
     if ('Notification' in window) {
@@ -351,6 +368,94 @@ export default function Navbar() {
                       <Activity className="w-3.5 h-3.5" />
                       Diagnóstico &amp; Telemetria
                     </button>
+
+                    {desktopNative ? (
+                      <div className="pt-1.5 mt-1 border-t border-slate-800 space-y-1">
+                        <div className="px-2 py-0.5 flex items-center justify-between">
+                          <span className="text-[10px] font-mono uppercase tracking-wider text-cyan-400/90 font-semibold">
+                            Bastian Desktop
+                          </span>
+                          <span className="text-[9px] font-mono text-slate-500">
+                            {desktopInfo?.activeShortcut || 'Alt+Space'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const next = await toggleDesktopAlwaysOnTop();
+                              setDesktopInfo((prev) => (prev ? { ...prev, alwaysOnTop: next } : prev));
+                              toast.success(next ? 'Janela fixada sempre no topo.' : 'Janela desafixada do topo.');
+                            } catch (err) {
+                              toast.error(err?.message || 'Erro ao alterar Sempre no Topo.');
+                            }
+                          }}
+                          className="w-full px-2 py-1.5 flex items-center justify-between text-xs text-slate-300 hover:bg-slate-800/80 rounded-lg transition-colors"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Pin className="w-3.5 h-3.5 text-cyan-400" />
+                            Sempre no Topo
+                          </span>
+                          <span className={desktopInfo?.alwaysOnTop ? 'text-cyan-400 font-medium' : 'text-slate-500'}>
+                            {desktopInfo?.alwaysOnTop ? 'Ativo' : 'Off'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const next = await setDesktopAutostart(!desktopInfo?.autostartEnabled);
+                              setDesktopInfo((prev) => (prev ? { ...prev, autostartEnabled: next } : prev));
+                              toast.success(
+                                next
+                                  ? 'Bastian vai iniciar junto com o Windows.'
+                                  : 'Inicialização automática desativada.'
+                              );
+                            } catch (err) {
+                              toast.error(err?.message || 'Erro ao alterar inicialização automática.');
+                            }
+                          }}
+                          className="w-full px-2 py-1.5 flex items-center justify-between text-xs text-slate-300 hover:bg-slate-800/80 rounded-lg transition-colors"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Power className="w-3.5 h-3.5 text-emerald-400" />
+                            Iniciar com Windows
+                          </span>
+                          <span className={desktopInfo?.autostartEnabled ? 'text-emerald-400 font-medium' : 'text-slate-500'}>
+                            {desktopInfo?.autostartEnabled ? 'Ativo' : 'Off'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setProfileOpen(false);
+                            try {
+                              await hideDesktopToTray();
+                            } catch (err) {
+                              toast.error(err?.message || 'Não foi possível ocultar na bandeja.');
+                            }
+                          }}
+                          className="w-full flex items-center gap-2 px-2 py-1.5 text-xs text-slate-300 hover:bg-slate-800/80 rounded-lg transition-colors"
+                        >
+                          <Minimize2 className="w-3.5 h-3.5 text-slate-400" />
+                          Ocultar na Bandeja
+                        </button>
+                      </div>
+                    ) : (
+                      <a
+                        href={DESKTOP_RELEASE_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => setProfileOpen(false)}
+                        className="w-full flex items-center justify-between gap-2 px-2 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/10 rounded-lg transition-colors"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Download className="w-3.5 h-3.5" />
+                          Baixar Bastian Desktop
+                        </span>
+                        <span className="font-mono text-[9px] text-slate-500">.exe</span>
+                      </a>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
