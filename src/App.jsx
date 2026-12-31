@@ -1,6 +1,6 @@
 // src/App.jsx
 import React, { Component, Suspense, useEffect, useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { Toaster, toast } from 'react-hot-toast';
 import { WifiOff } from 'lucide-react';
 import { lazyWithRetry, isChunkLoadError, recoverFromStaleChunkOnce } from './utils/lazyWithRetry';
@@ -17,10 +17,11 @@ import { useStageStore } from './store/useStageStore';
 import { useMemoryStore } from './store/useMemoryStore';
 import { useUiStore } from './store/useUiStore';
 
-// IMPORT DOS SERVIÇOS (PUSH + REALTIME + PREFERENCES SYNC)
+// IMPORT DOS SERVIÇOS (PUSH + REALTIME + PREFERENCES SYNC + PROTOCOLOS)
 import { sincronizarPushSeJaPermitido } from './services/pushService';
 import { iniciarRealtimeSync } from './services/realtimeSync';
 import { startPreferencesSync, hydratePreferencesFromCloud } from './services/preferencesSync';
+import { executeProtocol } from './services/bastian/protocolEngine';
 
 // IMPORTS DOS COMPONENTES GLOBAIS E PÁGINAS (CODE-SPLITTING)
 import Login from './pages/Login';
@@ -115,6 +116,20 @@ function PageLoader() {
 
 function SystemNavigationBridge() {
   const navigate = useNavigate();
+  const location = useLocation();
+
+  // Atualiza contexto da tela atual automaticamente em cada mudança de rota
+  useEffect(() => {
+    const ROUTE_LABELS = {
+      '/': 'Dashboard',
+      '/dashboard': 'Dashboard',
+      '/financeiro': 'Financeiro',
+      '/agenda': 'Agenda',
+      '/treino': 'Treino & Saúde'
+    };
+    const label = ROUTE_LABELS[location.pathname] || 'Bastian';
+    useUiStore.getState().setActiveScreenContext({ path: location.pathname, label });
+  }, [location.pathname]);
 
   useEffect(() => {
     const onNavigate = (event) => {
@@ -126,6 +141,51 @@ function SystemNavigationBridge() {
     window.addEventListener('bastian:navigate', onNavigate);
     return () => window.removeEventListener('bastian:navigate', onNavigate);
   }, [navigate]);
+
+  // Processa Deep Links do PWA (shortcuts, Siri/Google Assistant) e Web Share Target (?share_text=...)
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (!params.toString()) return;
+
+    const protocolParam = params.get('protocol');
+    const chatParam = params.get('chat');
+    const hudParam = params.get('hud');
+    const voiceParam = params.get('voice');
+    const shareTitle = params.get('share_title');
+    const shareText = params.get('share_text');
+    const shareUrl = params.get('share_url');
+
+    let handled = false;
+
+    if (protocolParam) {
+      handled = true;
+      executeProtocol(protocolParam).then((res) => {
+        if (res?.status === 'sucesso') toast.success(res.mensagem);
+      });
+    } else if (shareTitle || shareText || shareUrl) {
+      handled = true;
+      const parts = [shareTitle, shareText, shareUrl].filter(Boolean).join('\n');
+      useUiStore
+        .getState()
+        .openChatDrawer(
+          `Recebi este conteúdo compartilhado de outro app. Analise e, se for gasto/tarefa/compromisso ou link útil, sugira ou registre no Bastian:\n\n${parts}`
+        );
+    } else if (chatParam) {
+      handled = true;
+      const initialPrompt = chatParam === '1' || chatParam === 'true' ? '' : chatParam;
+      useUiStore.getState().openChatDrawer(initialPrompt);
+    } else if (hudParam === '1' || hudParam === 'true') {
+      handled = true;
+      useUiStore.getState().openHudMode();
+    } else if (voiceParam === '1' || voiceParam === 'true') {
+      handled = true;
+      window.dispatchEvent(new CustomEvent('bastian:start-voice'));
+    }
+
+    if (handled && typeof window !== 'undefined' && window.history?.replaceState) {
+      window.history.replaceState({}, '', location.pathname);
+    }
+  }, [location.pathname, location.search]);
 
   return null;
 }

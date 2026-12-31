@@ -49,6 +49,48 @@ export const parseTextCommand = (rawInput = '') => {
     };
   }
 
+  // 0a. Protocolos de 1 Comando ("protocolo manha", "protocolo foco 50 codigo", "protocolo treino", "encerrar dia")
+  if (
+    head === 'protocolo' ||
+    ['encerrar dia', 'fechar dia', 'protocolo manha', 'protocolo foco', 'protocolo treino'].includes(fullNorm)
+  ) {
+    const alvo = head === 'protocolo' ? norm(rest) : fullNorm;
+    if (/(manha|morning)/.test(alvo)) {
+      return {
+        kind: 'tool',
+        toolName: 'executar_protocolo',
+        args: { protocolo: 'manha' },
+        label: 'Ativar Protocolo Manhã (Briefing Executivo)'
+      };
+    }
+    if (/(foco|deep ?work|estudo)/.test(alvo)) {
+      const minMatch = alvo.match(/(\d{1,3})/);
+      const minutos = minMatch ? Math.min(120, Math.max(5, Number(minMatch[1]))) : 25;
+      return {
+        kind: 'tool',
+        toolName: 'executar_protocolo',
+        args: { protocolo: 'foco', minutos },
+        label: `Ativar Protocolo Foco (${minutos} min Deep Work + Privacidade)`
+      };
+    }
+    if (/(treino|academia|workout)/.test(alvo)) {
+      return {
+        kind: 'tool',
+        toolName: 'executar_protocolo',
+        args: { protocolo: 'treino' },
+        label: 'Ativar Protocolo Treino (Modo Guiado)'
+      };
+    }
+    if (/(encerrar|fechar|noite)/.test(alvo)) {
+      return {
+        kind: 'tool',
+        toolName: 'executar_protocolo',
+        args: { protocolo: 'encerrar_dia' },
+        label: 'Ativar Protocolo Encerrar Dia'
+      };
+    }
+  }
+
   // 0b. Hábitos diários ("habito água" / "marcar habito leitura")
   if (['habito', 'habitos'].includes(head) && rest) {
     return {

@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Target, Dumbbell, Command, User, LogOut, Wallet, LayoutDashboard,
-  Bell, BellRing, BellOff, Search, Download, Upload, Brain, MessageSquareText
+  Bell, BellRing, BellOff, Search, Download, Upload, Brain, MessageSquareText,
+  Volume2, VolumeX
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
@@ -29,6 +30,8 @@ export default function Navbar() {
   const memoriesCount = useMemoryStore((s) => s.memories.length);
   const openMemoryModal = useUiStore((s) => s.openMemoryModal);
   const openChatDrawer = useUiStore((s) => s.openChatDrawer);
+  const hudSoundEnabled = useUiStore((s) => s.hudSoundEnabled);
+  const toggleHudSound = useUiStore((s) => s.toggleHudSound);
 
   const [pushStatus, setPushStatus] = useState('default');
   const [profileOpen, setProfileOpen] = useState(false);
@@ -281,6 +284,28 @@ export default function Navbar() {
                       </span>
                       <span className={pushStatus === 'granted' ? 'text-emerald-400 font-medium' : 'text-slate-500'}>
                         {pushStatus === 'granted' ? 'Ativas' : pushStatus === 'denied' ? 'Bloqueadas' : 'Ativar'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toggleHudSound();
+                        toast.success(
+                          !hudSoundEnabled ? 'Sons do HUD ativados.' : 'Sons do HUD silenciados.'
+                        );
+                      }}
+                      className="w-full px-2 py-1.5 flex items-center justify-between text-xs text-slate-300 hover:bg-slate-800/80 rounded-lg transition-colors"
+                    >
+                      <span className="flex items-center gap-2">
+                        {hudSoundEnabled ? (
+                          <Volume2 className="w-3.5 h-3.5 text-cyan-400" />
+                        ) : (
+                          <VolumeX className="w-3.5 h-3.5 text-slate-500" />
+                        )}
+                        Sons do HUD
+                      </span>
+                      <span className={hudSoundEnabled ? 'text-cyan-400 font-medium' : 'text-slate-500'}>
+                        {hudSoundEnabled ? 'Ligado' : 'Mudo'}
                       </span>
                     </button>
                     <button

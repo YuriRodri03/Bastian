@@ -9,8 +9,10 @@ import { usePomodoroStore, formatPomodoroTime } from '../../store/usePomodoroSto
 import { useMemoryStore } from '../../store/useMemoryStore';
 import { useHabitStore, getHabitStreak } from '../../store/useHabitStore';
 import { useUiStore } from '../../store/useUiStore';
+import { useTelemetryStore } from '../../store/useTelemetryStore';
 import { getLocalTodayISO } from '../../store/storeHelpers';
 import { buscarNaWebComGemini } from '../webSearchService';
+import { playHudConfirm } from '../hudAudio';
 import {
   CATEGORIA_APORTE,
   CATEGORIA_RENDIMENTO,
@@ -32,6 +34,7 @@ import {
 } from './helpers';
 import { abrirStageWeb, buscarFontesVisuais, buscarNaWeb } from './webSources';
 import { gerarInsightsCruzados, montarBriefingDoDia, montarRevisaoSemanal } from './briefingEngine';
+import { executeProtocol } from './protocolEngine';
 
 const RESERVA_MINIMA = 300; // colchão mantido na sugestão de reserva
 const vazio = (v) => !v || v.length === 0;
@@ -43,7 +46,8 @@ export const MUTACOES = new Set([
   'memorizar_fato',
   'esquecer_fato',
   'controlar_sistema',
-  'gerenciar_habito'
+  'gerenciar_habito',
+  'executar_protocolo'
 ]);
 
 /* ================================================================== */
@@ -191,6 +195,7 @@ export const gerarRelatorioExecutivo = () => {
     }).slice(0, 4),
     sistema: {
       modo_privacidade_valores: useUiStore.getState().privacyMode,
+      tela_atual: useUiStore.getState().activeScreenContext,
       pomodoro: {
         modo: usePomodoroStore.getState().pomodoroMode,
         rodando: usePomodoroStore.getState().isRunning,
@@ -768,7 +773,7 @@ const consultarDados = (args, { exibirMensagem }) => {
   return relatorio.aviso_dados ? { aviso_dados: relatorio.aviso_dados, ...recorte } : recorte;
 };
 
-export const executarFerramenta = async (name, args, ctx) => {
+const executarFerramentaInterna = async (name, args, ctx) => {
   switch (name) {
     case 'pesquisar_internet': {
       const consulta = String(args.consulta || args.query || '').trim();
@@ -871,7 +876,43 @@ export const executarFerramenta = async (name, args, ctx) => {
 
       return { status: 'erro', mensagem: `Ação de hábito inválida: ${acao}` };
     }
+    case 'executar_protocolo': {
+      ctx.exibirMensagem(`⚡ Ativando protocolo "${args?.protocolo || ''}"...`);
+      const res = await executeProtocol(args?.protocolo, {
+        minutos: args?.minutos,
+        tag: args?.tag
+      });
+      if (res?.mensagem) ctx.exibirMensagem(`⚡ ${res.mensagem}`);
+      return res;
+    }
     default:
       return { status: 'erro', mensagem: `Ferramenta desconhecida: ${name}` };
+  }
+};
+
+export const executarFerramenta = async (name, args, ctx) => {
+  try {
+    const resultado = await executarFerramentaInterna(name, args, ctx);
+    const isError = resultado?.status === 'erro';
+    if (name !== 'executar_protocolo') {
+      useTelemetryStore.getState().recordEvent({
+        type: 'tool',
+        name,
+        status: isError ? 'error' : 'ok',
+        summary: resultado?.mensagem || (args?.entidade ? `entidade: ${args.entidade}` : 'executado')
+      });
+      if (!isError && MUTACOES.has(name)) {
+        playHudConfirm();
+      }
+    }
+    return resultado;
+  } catch (err) {
+    useTelemetryStore.getState().recordEvent({
+      type: 'tool',
+      name,
+      status: 'error',
+      summary: err?.message || 'Erro inesperado'
+    });
+    throw err;
   }
 };
