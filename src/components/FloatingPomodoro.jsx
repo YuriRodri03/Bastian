@@ -1,14 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { toast as hotToast } from 'react-hot-toast';
-import { usePomodoroStore, formatPomodoroTime } from '../store/usePomodoroStore';
 import {
-  Play, Pause, RotateCcw, X, Maximize2, Minimize2, Flame
+  usePomodoroStore,
+  formatPomodoroTime,
+  parsePomodoroDurationInput
+} from '../store/usePomodoroStore';
+import {
+  Play, Pause, RotateCcw, X, Maximize2, Minimize2, Flame, Check
 } from 'lucide-react';
 
 export default function FloatingPomodoro() {
   const location = useLocation();
   const [isExpanded, setIsExpanded] = useState(false);
+  const [isEditingTime, setIsEditingTime] = useState(false);
+  const [editMins, setEditMins] = useState('25');
+  const [editSecs, setEditSecs] = useState('00');
 
   const {
     pomodoroMode,
@@ -20,9 +27,22 @@ export default function FloatingPomodoro() {
     toggleRunning,
     resetTimer,
     switchMode,
+    setCustomDuration,
     setFloatingPinned,
     getCurrentModeDuration
   } = usePomodoroStore();
+
+  const handleStartEditTime = () => {
+    if (isRunning) toggleRunning();
+    setEditMins(String(Math.floor(timeLeft / 60)).padStart(2, '0'));
+    setEditSecs(String(timeLeft % 60).padStart(2, '0'));
+    setIsEditingTime(true);
+  };
+
+  const handleSaveEditedTime = () => {
+    setCustomDuration(parsePomodoroDurationInput(editMins, editSecs));
+    setIsEditingTime(false);
+  };
 
   // 1. Motor Global de Tick (Roda em qualquer página do sistema)
   useEffect(() => {
@@ -155,7 +175,10 @@ export default function FloatingPomodoro() {
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => switchMode(m.id)}
+                    onClick={() => {
+                      setIsEditingTime(false);
+                      switchMode(m.id);
+                    }}
                     className={`py-1 rounded-lg text-[10px] font-bold transition-all ${
                       pomodoroMode === m.id 
                         ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30' 
@@ -167,14 +190,79 @@ export default function FloatingPomodoro() {
                 ))}
               </div>
 
-              <div className="text-center font-mono text-3xl font-bold text-white tracking-wider py-1">
-                {formatPomodoroTime(timeLeft)}
+              <div className="flex items-center justify-center py-1">
+                {isEditingTime ? (
+                  <div
+                    className="flex items-center gap-1"
+                    onBlur={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget)) {
+                        handleSaveEditedTime();
+                      }
+                    }}
+                  >
+                    <input
+                      autoFocus
+                      type="text"
+                      inputMode="numeric"
+                      aria-label="Minutos do Pomodoro flutuante"
+                      maxLength={3}
+                      value={editMins}
+                      onChange={(e) => setEditMins(e.target.value.replace(/\D/g, ''))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleSaveEditedTime();
+                        else if (e.key === 'Escape') setIsEditingTime(false);
+                      }}
+                      className="w-12 py-0.5 rounded-lg bg-black/50 border border-indigo-400/60 font-mono text-2xl font-bold text-center text-indigo-200 focus:outline-none"
+                      placeholder="25"
+                    />
+                    <span className="font-mono text-2xl font-bold text-indigo-400/60">:</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      aria-label="Segundos do Pomodoro flutuante"
+                      maxLength={2}
+                      value={editSecs}
+                      onChange={(e) => {
+                        let val = e.target.value.replace(/\D/g, '');
+                        if (parseInt(val, 10) > 59) val = '59';
+                        setEditSecs(val);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleSaveEditedTime();
+                        else if (e.key === 'Escape') setIsEditingTime(false);
+                      }}
+                      className="w-11 py-0.5 rounded-lg bg-black/50 border border-indigo-400/60 font-mono text-2xl font-bold text-center text-indigo-200 focus:outline-none"
+                      placeholder="00"
+                    />
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={handleSaveEditedTime}
+                      title="Confirmar tempo"
+                      className="p-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/40 text-cyan-200"
+                    >
+                      <Check size={13} />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleStartEditTime}
+                    title="Clique para editar o tempo"
+                    className="font-mono text-3xl font-bold text-white hover:text-indigo-300 tracking-wider cursor-pointer transition-colors"
+                  >
+                    {formatPomodoroTime(timeLeft)}
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={toggleRunning}
+                  onClick={() => {
+                    if (isEditingTime) handleSaveEditedTime();
+                    toggleRunning();
+                  }}
                   className={`flex-1 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
                     isRunning 
                       ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' 
@@ -185,7 +273,10 @@ export default function FloatingPomodoro() {
                 </button>
                 <button
                   type="button"
-                  onClick={resetTimer}
+                  onClick={() => {
+                    setIsEditingTime(false);
+                    resetTimer();
+                  }}
                   className="p-2 bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white border border-white/10 rounded-xl"
                   title="Reiniciar"
                 >

@@ -23,7 +23,11 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { useAuthStore } from '../store/useAuthStore';
-import { computePomodoroTimeLeft, formatPomodoroTime } from '../store/usePomodoroStore';
+import {
+  computePomodoroTimeLeft,
+  formatPomodoroTime,
+  parsePomodoroDurationInput
+} from '../store/usePomodoroStore';
 import { enviarMensagemTextoBastian } from '../services/bastian/textAiService';
 import { parseTextCommand } from '../services/bastian/textCommands';
 import { executarFerramenta } from '../services/bastian/executiveTools';
@@ -68,6 +72,9 @@ export default function BastianMiniWidget() {
     focusTag: 'Geral'
   });
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [isEditingTime, setIsEditingTime] = useState(false);
+  const [editMins, setEditMins] = useState('25');
+  const [editSecs, setEditSecs] = useState('00');
 
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
@@ -196,18 +203,19 @@ export default function BastianMiniWidget() {
     });
   }, [desktopNative, applyExpanded, handleCaptureScreen, handleReadClipboard]);
 
-  // Esc recolhe para modo compacto (se expandido) ou oculta a mini-janela
+  // Esc cancela edição do tempo, recolhe para modo compacto (se expandido) ou oculta a mini-janela
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        if (expanded) applyExpanded(false);
+        if (isEditingTime) setIsEditingTime(false);
+        else if (expanded) applyExpanded(false);
         else hideMiniWindow().catch(() => {});
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [expanded, applyExpanded]);
+  }, [isEditingTime, expanded, applyExpanded]);
 
   const handlePomodoroControl = async (action) => {
     try {
@@ -215,6 +223,35 @@ export default function BastianMiniWidget() {
       playHudActivate();
     } catch (err) {
       toast.error(err?.message || 'Não foi possível controlar o Pomodoro.');
+    }
+  };
+
+  const handleStartEditTime = async () => {
+    const currentSeconds = computePomodoroTimeLeft(pomodoro, Date.now());
+    if (pomodoro.isRunning && desktopNative) {
+      await sendDesktopPomodoroControl('toggle').catch(() => {});
+    }
+    setEditMins(String(Math.floor(currentSeconds / 60)).padStart(2, '0'));
+    setEditSecs(String(currentSeconds % 60).padStart(2, '0'));
+    setIsEditingTime(true);
+  };
+
+  const handleSaveEditedTime = async () => {
+    const totalSeconds = parsePomodoroDurationInput(editMins, editSecs);
+    setIsEditingTime(false);
+    setPomodoro((prev) => ({
+      ...prev,
+      timeLeft: totalSeconds,
+      isRunning: false,
+      targetEndTime: null
+    }));
+    if (desktopNative) {
+      try {
+        await sendDesktopPomodoroControl(`set_duration:${totalSeconds}`);
+        playHudActivate();
+      } catch (err) {
+        toast.error(err?.message || 'Não foi possível atualizar o tempo do Pomodoro.');
+      }
     }
   };
 
@@ -383,17 +420,84 @@ export default function BastianMiniWidget() {
 
         {/* Faixa principal: Pomodoro ao vivo + 3 botões diretos */}
         <div className="px-3 py-2.5 flex items-center justify-between gap-2 bg-slate-900/50">
-          <div className="flex items-center gap-2">
-            <span
-              className={`font-mono text-2xl font-black tracking-tight tabular-nums ${
-                pomodoro.isRunning ? 'text-white' : 'text-slate-300'
-              }`}
-            >
-              {formatPomodoroTime(computePomodoroTimeLeft(pomodoro, nowMs))}
-            </span>
+          <div className="flex items-center gap-2 min-w-0">
+            {isEditingTime ? (
+              <div
+                className="flex items-center gap-1 select-text"
+                onBlur={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget)) {
+                    handleSaveEditedTime();
+                  }
+                }}
+              >
+                <input
+                  autoFocus
+                  type="text"
+                  inputMode="numeric"
+                  aria-label="Minutos do Pomodoro"
+                  maxLength={3}
+                  value={editMins}
+                  onChange={(e) => setEditMins(e.target.value.replace(/\D/g, ''))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSaveEditedTime();
+                    else if (e.key === 'Escape') {
+                      e.stopPropagation();
+                      setIsEditingTime(false);
+                    }
+                  }}
+                  className="w-10 py-0.5 rounded-lg bg-black/60 border border-cyan-400/60 font-mono text-base font-bold text-center text-cyan-200 focus:outline-none focus:ring-1 focus:ring-cyan-400"
+                  placeholder="25"
+                />
+                <span className="font-mono text-base font-bold text-cyan-400/70">:</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  aria-label="Segundos do Pomodoro"
+                  maxLength={2}
+                  value={editSecs}
+                  onChange={(e) => {
+                    let val = e.target.value.replace(/\D/g, '');
+                    if (parseInt(val, 10) > 59) val = '59';
+                    setEditSecs(val);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSaveEditedTime();
+                    else if (e.key === 'Escape') {
+                      e.stopPropagation();
+                      setIsEditingTime(false);
+                    }
+                  }}
+                  className="w-9 py-0.5 rounded-lg bg-black/60 border border-cyan-400/60 font-mono text-base font-bold text-center text-cyan-200 focus:outline-none focus:ring-1 focus:ring-cyan-400"
+                  placeholder="00"
+                />
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={handleSaveEditedTime}
+                  title="Confirmar tempo"
+                  className="p-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/40 text-cyan-200 transition-colors"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleStartEditTime}
+                title="Clique para editar o tempo do Pomodoro"
+                className={`font-mono text-2xl font-black tracking-tight tabular-nums cursor-pointer hover:text-cyan-300 transition-colors ${
+                  pomodoro.isRunning ? 'text-white' : 'text-slate-300'
+                }`}
+              >
+                {formatPomodoroTime(computePomodoroTimeLeft(pomodoro, nowMs))}
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => handlePomodoroControl('toggle')}
+              onClick={async () => {
+                if (isEditingTime) await handleSaveEditedTime();
+                await handlePomodoroControl('toggle');
+              }}
               title={pomodoro.isRunning ? 'Pausar Pomodoro' : 'Iniciar Pomodoro'}
               className={`p-2 rounded-xl border transition-colors ${
                 pomodoro.isRunning
@@ -405,7 +509,10 @@ export default function BastianMiniWidget() {
             </button>
             <button
               type="button"
-              onClick={() => handlePomodoroControl('reset')}
+              onClick={() => {
+                setIsEditingTime(false);
+                handlePomodoroControl('reset');
+              }}
               title="Resetar Pomodoro"
               className="p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-400 hover:text-white transition-colors"
             >
