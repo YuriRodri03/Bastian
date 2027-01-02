@@ -375,7 +375,7 @@ export default function Navbar() {
                       <div className="pt-1.5 mt-1 border-t border-slate-800 space-y-1">
                         <div className="px-2 py-0.5 flex items-center justify-between">
                           <span className="text-[10px] font-mono uppercase tracking-wider text-cyan-400/90 font-semibold">
-                            Bastian Desktop
+                            Bastian Desktop{desktopInfo?.version ? ` v${desktopInfo.version}` : ''}
                           </span>
                           <span className="text-[9px] font-mono text-slate-500">
                             {desktopInfo?.activeShortcut || 'Alt+Space'}
@@ -490,7 +490,7 @@ export default function Navbar() {
                           <Download className="w-3.5 h-3.5" />
                           Baixar Bastian Desktop
                         </span>
-                        <span className="font-mono text-[9px] text-slate-500">.exe</span>
+                        <span className="font-mono text-[9px] text-slate-500">Windows</span>
                       </a>
                     )}
                     <button
