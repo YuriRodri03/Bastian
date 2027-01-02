@@ -17,6 +17,13 @@ export const formatPomodoroTime = (seconds) => {
   return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
 };
 
+export const computePomodoroTimeLeft = (pomodoro, nowMs = Date.now()) => {
+  if (pomodoro?.isRunning && Number.isFinite(pomodoro?.targetEndTime)) {
+    return Math.max(0, Math.round((pomodoro.targetEndTime - nowMs) / 1000));
+  }
+  return Math.max(0, Number(pomodoro?.timeLeft) || 0);
+};
+
 const readSessions = () => {
   try {
     if (typeof localStorage === 'undefined') return [];

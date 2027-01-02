@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import handler, {
   getAgoraFortaleza,
   extrairPushSubscription,
-  janelaResumoAtiva
+  janelaResumoAtiva,
+  isPermanentPushSubscriptionError
 } from '../cron';
 
 const createMockRes = () => {
@@ -78,6 +79,16 @@ describe('api/cron helpers', () => {
     expect(janelaResumoAtiva({ hora: 18, minuto: 44 }, 18, true)).toBe(true);
     expect(janelaResumoAtiva({ hora: 18, minuto: 45 }, 18, true)).toBe(false);
     expect(janelaResumoAtiva({ hora: 8, minuto: 5 }, 7, true)).toBe(false);
+  });
+
+  it('isPermanentPushSubscriptionError classifica 403/404/410 como permanentes e ignora erros transitórios', () => {
+    expect(isPermanentPushSubscriptionError(403)).toBe(true);
+    expect(isPermanentPushSubscriptionError(404)).toBe(true);
+    expect(isPermanentPushSubscriptionError(410)).toBe(true);
+    expect(isPermanentPushSubscriptionError(429)).toBe(false);
+    expect(isPermanentPushSubscriptionError(500)).toBe(false);
+    expect(isPermanentPushSubscriptionError(503)).toBe(false);
+    expect(isPermanentPushSubscriptionError(undefined)).toBe(false);
   });
 });
 

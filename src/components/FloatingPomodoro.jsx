@@ -26,11 +26,18 @@ export default function FloatingPomodoro() {
 
   // 1. Motor Global de Tick (Roda em qualquer página do sistema)
   useEffect(() => {
-    if (!isRunning) return;
+    if (!isRunning) return undefined;
     const interval = setInterval(() => {
       tick();
     }, 1000);
-    return () => clearInterval(interval);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [isRunning, tick]);
 
   // 2. Atualiza o título da aba do navegador em tempo real

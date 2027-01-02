@@ -226,12 +226,14 @@ function App() {
   const isMemoryModalOpen = useUiStore((state) => state.memoryModalOpen);
   const isChatDrawerOpen = useUiStore((state) => state.chatDrawerOpen);
   const isHudModeOpen = useUiStore((state) => state.hudModeOpen);
+  const miniMode = isMiniWindowMode();
   const [isOffline, setIsOffline] = useState(
     () => typeof navigator !== 'undefined' && navigator.onLine === false
   );
 
   // Atalhos globais: Ctrl+Shift+B (Chat Silencioso) e Ctrl+Shift+H (Modo HUD Tela Cheia)
   useEffect(() => {
+    if (miniMode) return undefined;
     const onKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'b') {
         e.preventDefault();
@@ -245,7 +247,7 @@ function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [miniMode]);
 
   const fetchAgendaItems = useAgendaStore((state) => state.fetchAgendaItems);
   const fetchTransactions = useFinanceStore((state) => state.fetchTransactions);
@@ -257,6 +259,7 @@ function App() {
 
   // Monitor de conectividade (PWA offline/online)
   useEffect(() => {
+    if (miniMode) return undefined;
     const handleOffline = () => setIsOffline(true);
     const handleOnline = () => {
       setIsOffline(false);
@@ -279,7 +282,7 @@ function App() {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
     };
-  }, [fetchAgendaItems, fetchTransactions, fetchInboxTasks, fetchKanbanTasks, fetchHealthLogs, fetchMemories]);
+  }, [miniMode, fetchAgendaItems, fetchTransactions, fetchInboxTasks, fetchKanbanTasks, fetchHealthLogs, fetchMemories]);
 
   // MOTOR 1: INICIALIZAÇÃO DE AUTENTICAÇÃO (com vigia único dentro do useAuthStore)
   useEffect(() => {
@@ -287,8 +290,9 @@ function App() {
   }, [initialize]);
 
   // MOTOR 2: CARREGAMENTO GLOBAL DE DADOS, REALTIME SYNC E SINCRONIZAÇÃO DE PUSH
+  // Não roda na Mini-Janela (?mode=mini) para evitar WebSocket Realtime e sincronizações duplicadas.
   useEffect(() => {
-    if (!user) return;
+    if (!user || miniMode) return undefined;
 
     fetchAgendaItems?.();
     fetchTransactions?.();
@@ -308,16 +312,17 @@ function App() {
       stopRealtime();
       stopPrefsSync();
     };
-  }, [user, fetchAgendaItems, fetchTransactions, fetchInboxTasks, fetchKanbanTasks, fetchHealthLogs, fetchMemoria, fetchMemories]);
+  }, [user, miniMode, fetchAgendaItems, fetchTransactions, fetchInboxTasks, fetchKanbanTasks, fetchHealthLogs, fetchMemoria, fetchMemories]);
 
   // Sincroniza Pomodoro em tempo real entre a janela principal e a Mini-Janela flutuante (Tauri Desktop)
   useEffect(() => {
-    if (!isDesktopApp() || isMiniWindowMode()) return undefined;
+    if (!isDesktopApp() || miniMode) return undefined;
 
     const pushState = (s) => {
       syncDesktopPomodoroState({
         timeLeft: s.timeLeft,
         isRunning: s.isRunning,
+        targetEndTime: s.targetEndTime,
         pomodoroMode: s.pomodoroMode,
         focusTag: s.focusTag
       });
@@ -328,6 +333,7 @@ function App() {
       if (
         state.timeLeft !== prev.timeLeft ||
         state.isRunning !== prev.isRunning ||
+        state.targetEndTime !== prev.targetEndTime ||
         state.pomodoroMode !== prev.pomodoroMode ||
         state.focusTag !== prev.focusTag
       ) {
@@ -341,6 +347,11 @@ function App() {
       else if (action === 'reset') pom.resetTimer();
       else if (action === 'mode_foco') pom.switchMode('foco');
       else if (action === 'mode_pausa') pom.switchMode('pausa_curta');
+      else if (action === 'sync_tick') pom.tick();
+      else if (action === 'request_sync') {
+        pushState(pom);
+        return;
+      }
       pushState(usePomodoroStore.getState());
     });
 
@@ -348,9 +359,9 @@ function App() {
       unsubStore();
       unsubControl();
     };
-  }, []);
+  }, [miniMode]);
 
-  if (isMiniWindowMode()) {
+  if (miniMode) {
     return (
       <AppErrorBoundary>
         <Toaster

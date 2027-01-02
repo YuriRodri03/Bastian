@@ -47,7 +47,7 @@ export default function DiagnosticsView() {
       name: 'Bastian Desktop (Tauri)',
       icon: Monitor,
       status: desktopActive
-        ? `NATIVO${desktopInfo?.activeShortcut ? ` · ${desktopInfo.activeShortcut}` : ''}`
+        ? `NATIVO${desktopInfo?.version ? ` v${desktopInfo.version}` : ''}${desktopInfo?.activeShortcut ? ` · ${desktopInfo.activeShortcut}` : ''}`
         : 'WEB / PWA',
       ok: desktopActive
     },
@@ -82,10 +82,10 @@ export default function DiagnosticsView() {
       ok: wakeOk
     },
     {
-      name: 'Janela Flutuante PiP',
+      name: 'Janela Flutuante',
       icon: PictureInPicture2,
-      status: pipActive ? 'ABERTA' : pipSupported ? 'PRONTO' : 'DESKTOP ONLY',
-      ok: pipSupported
+      status: desktopActive ? 'MINI NATIVA' : pipActive ? 'ABERTA' : pipSupported ? 'PRONTO' : 'DESKTOP ONLY',
+      ok: desktopActive || pipSupported
     },
     {
       name: 'Sound Design HUD',

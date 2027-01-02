@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { useAuthStore } from '../store/useAuthStore';
-import { formatPomodoroTime } from '../store/usePomodoroStore';
+import { computePomodoroTimeLeft, formatPomodoroTime } from '../store/usePomodoroStore';
 import { enviarMensagemTextoBastian } from '../services/bastian/textAiService';
 import { parseTextCommand } from '../services/bastian/textCommands';
 import { executarFerramenta } from '../services/bastian/executiveTools';
@@ -57,14 +57,17 @@ const CLIPBOARD_ACTIONS = [
 export default function BastianMiniWidget() {
   const user = useAuthStore((s) => s.user);
   const inputRef = useRef(null);
+  const syncTickSentForRef = useRef(null);
 
   const [expanded, setExpanded] = useState(false);
   const [pomodoro, setPomodoro] = useState({
     timeLeft: 25 * 60,
     isRunning: false,
+    targetEndTime: null,
     pomodoroMode: 'foco',
     focusTag: 'Geral'
   });
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
@@ -91,13 +94,42 @@ export default function BastianMiniWidget() {
 
   // Sincroniza estado inicial e em tempo real do Pomodoro vindo da janela principal
   useEffect(() => {
-    getDesktopPomodoroState().then((st) => {
-      if (st && typeof st.timeLeft === 'number') setPomodoro(st);
-    });
-    return subscribeDesktopPomodoroState((st) => {
-      if (st && typeof st.timeLeft === 'number') setPomodoro(st);
-    });
-  }, []);
+    const applyState = (st) => {
+      if (st && typeof st.timeLeft === 'number') {
+        setPomodoro(st);
+        setNowMs(Date.now());
+      }
+    };
+    getDesktopPomodoroState().then(applyState);
+    if (desktopNative) {
+      sendDesktopPomodoroControl('request_sync').catch(() => {});
+    }
+    return subscribeDesktopPomodoroState(applyState);
+  }, [desktopNative]);
+
+  // Mantém a contagem fluindo 100% ao vivo via targetEndTime mesmo quando a janela principal está minimizada
+  useEffect(() => {
+    if (!pomodoro.isRunning || !Number.isFinite(pomodoro.targetEndTime)) {
+      syncTickSentForRef.current = null;
+      return undefined;
+    }
+
+    const updateClock = () => {
+      const now = Date.now();
+      setNowMs(now);
+      const remaining = computePomodoroTimeLeft(pomodoro, now);
+      if (remaining <= 0 && syncTickSentForRef.current !== pomodoro.targetEndTime) {
+        syncTickSentForRef.current = pomodoro.targetEndTime;
+        if (desktopNative) {
+          sendDesktopPomodoroControl('sync_tick').catch(() => {});
+        }
+      }
+    };
+
+    updateClock();
+    const id = setInterval(updateClock, 250);
+    return () => clearInterval(id);
+  }, [pomodoro, desktopNative]);
 
   const applyExpanded = useCallback(
     async (nextExpanded) => {
@@ -149,6 +181,9 @@ export default function BastianMiniWidget() {
   // Escuta eventos vindos do Rust (minimizar -> compact, Alt+Espaço -> expand, Ctrl+Alt+S -> screen)
   useEffect(() => {
     return subscribeMiniActions((action) => {
+      if (desktopNative) {
+        sendDesktopPomodoroControl('request_sync').catch(() => {});
+      }
       if (action === 'compact') {
         setExpanded(false);
       } else if (action === 'expand') {
@@ -159,7 +194,7 @@ export default function BastianMiniWidget() {
         handleReadClipboard();
       }
     });
-  }, [applyExpanded, handleCaptureScreen, handleReadClipboard]);
+  }, [desktopNative, applyExpanded, handleCaptureScreen, handleReadClipboard]);
 
   // Esc recolhe para modo compacto (se expandido) ou oculta a mini-janela
   useEffect(() => {
@@ -354,7 +389,7 @@ export default function BastianMiniWidget() {
                 pomodoro.isRunning ? 'text-white' : 'text-slate-300'
               }`}
             >
-              {formatPomodoroTime(pomodoro.timeLeft)}
+              {formatPomodoroTime(computePomodoroTimeLeft(pomodoro, nowMs))}
             </span>
             <button
               type="button"

@@ -48,6 +48,19 @@ export const extrairPushSubscription = (row) => {
 export const janelaResumoAtiva = (agora, horaAlvo, temDeduplicacao = true) =>
   agora.hora === horaAlvo && agora.minuto < (temDeduplicacao ? 45 : 15);
 
+// 404/410 = inscrição expirada/cancelada; 403 = chave VAPID ou canal WNS/FCM inválido para este aparelho.
+// Remover a linha morta evita falhas repetidas a cada 15 min (aparelhos ativos se re-registram ao abrir o app).
+export const isPermanentPushSubscriptionError = (statusCode) =>
+  statusCode === 404 || statusCode === 410 || statusCode === 403;
+
+const extractHostSafe = (endpoint) => {
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return 'desconhecido';
+  }
+};
+
 const isMissingSchemaError = (err) => {
   const code = String(err?.code || '');
   const msg = String(err?.message || '');
@@ -161,15 +174,23 @@ export default async function handler(req, res) {
           enviados += 1;
           entreguesNesteDisparo += 1;
         } catch (err) {
-          if (err.statusCode === 404 || err.statusCode === 410) {
-            await supabase
-              .from('push_subscriptions')
-              .delete()
-              .eq('user_id', row.user_id)
-              .eq('endpoint', row.endpoint);
+          if (isPermanentPushSubscriptionError(err.statusCode)) {
+            const endpointAlvo = row.endpoint || pushSub.endpoint;
+            if (row.id) {
+              await supabase.from('push_subscriptions').delete().eq('id', row.id);
+            } else if (endpointAlvo) {
+              await supabase
+                .from('push_subscriptions')
+                .delete()
+                .eq('user_id', row.user_id)
+                .eq('endpoint', endpointAlvo);
+            }
             removidos += 1;
+            console.warn(
+              `[Bastian Cron] Inscrição push inválida (${err.statusCode}) removida [${extractHostSafe(endpointAlvo)}].`
+            );
           } else {
-            console.error('[Bastian Cron] Erro ao enviar push:', err.statusCode, err.message);
+            console.error('[Bastian Cron] Erro transitório ao enviar push:', err.statusCode, err.message);
           }
         }
       })
