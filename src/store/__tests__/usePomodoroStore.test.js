@@ -2,7 +2,9 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   usePomodoroStore,
   formatPomodoroTime,
-  computePomodoroTimeLeft
+  computePomodoroTimeLeft,
+  parsePomodoroDurationInput,
+  parsePomodoroControlAction
 } from '../usePomodoroStore';
 
 describe('usePomodoroStore', () => {
@@ -53,6 +55,28 @@ describe('usePomodoroStore', () => {
     expect(
       computePomodoroTimeLeft({ isRunning: true, timeLeft: 420, targetEndTime: null }, base)
     ).toBe(420);
+  });
+
+  it('parsePomodoroDurationInput valida e aplica limites mínimo (1m) e máximo (180m)', () => {
+    expect(parsePomodoroDurationInput('45', '30')).toBe(45 * 60 + 30);
+    expect(parsePomodoroDurationInput('0', '10')).toBe(60);
+    expect(parsePomodoroDurationInput('999', '00')).toBe(180 * 60);
+    expect(parsePomodoroDurationInput('12', '89')).toBe(12 * 60 + 59);
+  });
+
+  it('parsePomodoroControlAction interpreta set_duration e ações válidas rejeitando payloads inválidos', () => {
+    expect(parsePomodoroControlAction('set_duration:2700')).toEqual({
+      type: 'set_duration',
+      seconds: 2700
+    });
+    expect(parsePomodoroControlAction('set_duration:10')).toEqual({
+      type: 'set_duration',
+      seconds: 60
+    });
+    expect(parsePomodoroControlAction('set_duration:abc')).toBeNull();
+    expect(parsePomodoroControlAction('toggle')).toEqual({ type: 'toggle' });
+    expect(parsePomodoroControlAction('mode_pausa_longa')).toEqual({ type: 'mode_pausa_longa' });
+    expect(parsePomodoroControlAction('comando_desconhecido')).toBeNull();
   });
 
   it('transita para pausa curta após 1 ciclo de foco e pausa longa no 4º ciclo', () => {

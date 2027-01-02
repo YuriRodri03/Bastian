@@ -4,10 +4,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import {
   X, Mic, MessageSquareText, PictureInPicture2, Activity,
-  Sun, Timer, Dumbbell, Moon, Play, Pause, Flame, Calendar, AlertTriangle
+  Sun, Timer, Dumbbell, Moon, Play, Pause, RotateCcw, Check, Pencil, Flame, Calendar, AlertTriangle
 } from 'lucide-react';
 import { useUiStore } from '../store/useUiStore';
-import { usePomodoroStore, formatPomodoroTime } from '../store/usePomodoroStore';
+import {
+  usePomodoroStore,
+  formatPomodoroTime,
+  parsePomodoroDurationInput
+} from '../store/usePomodoroStore';
 import { useHabitStore } from '../store/useHabitStore';
 import { useAgendaStore } from '../store/useAgendaStore';
 import { useFinanceStore } from '../store/useFinanceStore';
@@ -31,10 +35,14 @@ export default function JarvisHudOverlay() {
   const closeHudMode = useUiStore((s) => s.closeHudMode);
   const openChatDrawer = useUiStore((s) => s.openChatDrawer);
 
+  const pomodoroMode = usePomodoroStore((s) => s.pomodoroMode);
   const timeLeft = usePomodoroStore((s) => s.timeLeft);
   const isRunning = usePomodoroStore((s) => s.isRunning);
   const focusTag = usePomodoroStore((s) => s.focusTag);
   const toggleRunning = usePomodoroStore((s) => s.toggleRunning);
+  const resetTimer = usePomodoroStore((s) => s.resetTimer);
+  const switchMode = usePomodoroStore((s) => s.switchMode);
+  const setCustomDuration = usePomodoroStore((s) => s.setCustomDuration);
 
   const habits = useHabitStore((s) => s.habits);
   const toggleHabitDay = useHabitStore((s) => s.toggleHabitDay);
@@ -47,6 +55,9 @@ export default function JarvisHudOverlay() {
   const telemetryLogs = useTelemetryStore((s) => s.logs);
 
   const [now, setNow] = useState(() => new Date());
+  const [isEditingTime, setIsEditingTime] = useState(false);
+  const [editMins, setEditMins] = useState('25');
+  const [editSecs, setEditSecs] = useState('00');
   const audioLevelRef = useRef(0.12);
   const canvasRef = useRef(null);
 
@@ -55,7 +66,10 @@ export default function JarvisHudOverlay() {
     playHudActivate();
     const clockId = setInterval(() => setNow(new Date()), 1000);
     const onKey = (e) => {
-      if (e.key === 'Escape') closeHudMode();
+      if (e.key === 'Escape') {
+        if (isEditingTime) setIsEditingTime(false);
+        else closeHudMode();
+      }
     };
     const onAudio = (ev) => {
       const lvl = Number(ev?.detail?.level);
@@ -69,7 +83,7 @@ export default function JarvisHudOverlay() {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('bastian:audio-meter', onAudio);
     };
-  }, [isOpen, closeHudMode]);
+  }, [isOpen, isEditingTime, closeHudMode]);
 
   // Núcleo holográfico animado em Canvas (anéis orbitais + ondas reativas ao áudio)
   useEffect(() => {
@@ -263,16 +277,168 @@ export default function JarvisHudOverlay() {
               </span>
               <span className="font-mono text-[10px] text-slate-400">{isRunning ? 'ATIVO' : 'STANDBY'}</span>
             </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="font-mono text-4xl font-bold text-white">{formatPomodoroTime(timeLeft)}</span>
-              <button
-                type="button"
-                onClick={toggleRunning}
-                className="px-4 py-2.5 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/45 border border-indigo-400/40 text-indigo-200 text-xs font-bold inline-flex items-center gap-1.5 transition-all"
-              >
-                {isRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                {isRunning ? 'Pausar' : 'Iniciar'}
-              </button>
+
+            <div className="grid grid-cols-3 gap-1 bg-black/35 p-1 rounded-xl border border-white/5">
+              {[
+                { id: 'foco', label: 'Foco' },
+                { id: 'pausa_curta', label: 'Curta' },
+                { id: 'pausa_longa', label: 'Longa' }
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    setIsEditingTime(false);
+                    switchMode(m.id);
+                  }}
+                  className={`py-1 rounded-lg text-[10px] font-bold transition-all ${
+                    pomodoroMode === m.id
+                      ? 'bg-indigo-500/25 text-indigo-200 border border-indigo-400/35'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              {isEditingTime ? (
+                <div
+                  className="flex items-center gap-1.5"
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget)) {
+                      setCustomDuration(parsePomodoroDurationInput(editMins, editSecs));
+                      setIsEditingTime(false);
+                    }
+                  }}
+                >
+                  <input
+                    autoFocus
+                    type="text"
+                    inputMode="numeric"
+                    aria-label="Minutos do Pomodoro na HUD"
+                    maxLength={3}
+                    value={editMins}
+                    onChange={(e) => setEditMins(e.target.value.replace(/\D/g, ''))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        setCustomDuration(parsePomodoroDurationInput(editMins, editSecs));
+                        setIsEditingTime(false);
+                      } else if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        setIsEditingTime(false);
+                      }
+                    }}
+                    className="w-14 py-1 bg-black/50 border border-indigo-400/60 rounded-xl font-mono text-2xl font-bold text-center text-indigo-200 focus:outline-none focus:ring-2 focus:ring-indigo-400/50"
+                    placeholder="25"
+                  />
+                  <span className="font-mono text-2xl font-bold text-indigo-400/60">:</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    aria-label="Segundos do Pomodoro na HUD"
+                    maxLength={2}
+                    value={editSecs}
+                    onChange={(e) => {
+                      let val = e.target.value.replace(/\D/g, '');
+                      if (parseInt(val, 10) > 59) val = '59';
+                      setEditSecs(val);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        setCustomDuration(parsePomodoroDurationInput(editMins, editSecs));
+                        setIsEditingTime(false);
+                      } else if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        setIsEditingTime(false);
+                      }
+                    }}
+                    className="w-12 py-1 bg-black/50 border border-indigo-400/60 rounded-xl font-mono text-2xl font-bold text-center text-indigo-200 focus:outline-none focus:ring-2 focus:ring-indigo-400/50"
+                    placeholder="00"
+                  />
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setCustomDuration(parsePomodoroDurationInput(editMins, editSecs));
+                      setIsEditingTime(false);
+                    }}
+                    title="Confirmar tempo"
+                    className="p-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/40 text-cyan-200 transition-colors"
+                  >
+                    <Check className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isRunning) toggleRunning();
+                    setEditMins(String(Math.floor(timeLeft / 60)).padStart(2, '0'));
+                    setEditSecs(String(timeLeft % 60).padStart(2, '0'));
+                    setIsEditingTime(true);
+                  }}
+                  title="Clique para editar o tempo do Pomodoro"
+                  className="group inline-flex items-center gap-2 font-mono text-4xl font-bold text-white hover:text-indigo-200 transition-colors cursor-pointer"
+                >
+                  <span>{formatPomodoroTime(timeLeft)}</span>
+                  <Pencil className="w-3.5 h-3.5 text-slate-500 group-hover:text-cyan-300 transition-colors" />
+                </button>
+              )}
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isEditingTime) {
+                      setCustomDuration(parsePomodoroDurationInput(editMins, editSecs));
+                      setIsEditingTime(false);
+                    }
+                    toggleRunning();
+                  }}
+                  className="px-3.5 py-2.5 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/45 border border-indigo-400/40 text-indigo-200 text-xs font-bold inline-flex items-center gap-1.5 transition-all"
+                >
+                  {isRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                  {isRunning ? 'Pausar' : 'Iniciar'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEditingTime(false);
+                    resetTimer();
+                  }}
+                  title="Resetar Pomodoro"
+                  className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-400 hover:text-white transition-colors"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Presets rápidos de duração */}
+            <div className="flex items-center gap-1.5 pt-0.5">
+              {(pomodoroMode === 'foco' ? [15, 25, 45, 60] : [5, 10, 15, 20]).map((mins) => {
+                const secs = mins * 60;
+                const active = !isRunning && timeLeft === secs;
+                return (
+                  <button
+                    key={mins}
+                    type="button"
+                    onClick={() => {
+                      setIsEditingTime(false);
+                      setCustomDuration(secs);
+                    }}
+                    className={`flex-1 py-1 rounded-lg font-mono text-[10px] font-bold border transition-colors ${
+                      active
+                        ? 'bg-cyan-500/20 border-cyan-400/40 text-cyan-200'
+                        : 'bg-black/25 border-white/5 text-slate-400 hover:text-white hover:border-white/15'
+                    }`}
+                  >
+                    {mins}m
+                  </button>
+                );
+              })}
             </div>
           </div>
 

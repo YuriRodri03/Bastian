@@ -16,7 +16,7 @@ import { useChatStore } from './store/useChatStore';
 import { useStageStore } from './store/useStageStore';
 import { useMemoryStore } from './store/useMemoryStore';
 import { useUiStore } from './store/useUiStore';
-import { usePomodoroStore } from './store/usePomodoroStore';
+import { usePomodoroStore, parsePomodoroControlAction } from './store/usePomodoroStore';
 
 // IMPORT DOS SERVIÇOS (PUSH + REALTIME + PREFERENCES SYNC + PROTOCOLOS)
 import { sincronizarPushSeJaPermitido } from './services/pushService';
@@ -341,14 +341,18 @@ function App() {
       }
     });
 
-    const unsubControl = subscribeDesktopPomodoroControl((action) => {
+    const unsubControl = subscribeDesktopPomodoroControl((rawAction) => {
+      const parsed = parsePomodoroControlAction(rawAction);
+      if (!parsed) return;
       const pom = usePomodoroStore.getState();
-      if (action === 'toggle') pom.toggleRunning();
-      else if (action === 'reset') pom.resetTimer();
-      else if (action === 'mode_foco') pom.switchMode('foco');
-      else if (action === 'mode_pausa') pom.switchMode('pausa_curta');
-      else if (action === 'sync_tick') pom.tick();
-      else if (action === 'request_sync') {
+      if (parsed.type === 'toggle') pom.toggleRunning();
+      else if (parsed.type === 'reset') pom.resetTimer();
+      else if (parsed.type === 'mode_foco') pom.switchMode('foco');
+      else if (parsed.type === 'mode_pausa') pom.switchMode('pausa_curta');
+      else if (parsed.type === 'mode_pausa_longa') pom.switchMode('pausa_longa');
+      else if (parsed.type === 'set_duration') pom.setCustomDuration(parsed.seconds);
+      else if (parsed.type === 'sync_tick') pom.tick();
+      else if (parsed.type === 'request_sync') {
         pushState(pom);
         return;
       }

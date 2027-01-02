@@ -24,6 +24,39 @@ export const computePomodoroTimeLeft = (pomodoro, nowMs = Date.now()) => {
   return Math.max(0, Number(pomodoro?.timeLeft) || 0);
 };
 
+export const MIN_POMODORO_SECONDS = 60;
+export const MAX_POMODORO_SECONDS = 180 * 60;
+
+export const parsePomodoroDurationInput = (minsInput, secsInput = '0') => {
+  const mins = Math.max(0, parseInt(String(minsInput || '0').replace(/\D/g, ''), 10) || 0);
+  const secs = Math.min(59, Math.max(0, parseInt(String(secsInput || '0').replace(/\D/g, ''), 10) || 0));
+  const total = mins * 60 + secs;
+  return Math.min(MAX_POMODORO_SECONDS, Math.max(MIN_POMODORO_SECONDS, total));
+};
+
+export const parsePomodoroControlAction = (rawAction) => {
+  const action = String(rawAction || '').trim();
+  if (!action) return null;
+
+  if (action.startsWith('set_duration:')) {
+    const secs = Number(action.slice('set_duration:'.length));
+    if (!Number.isFinite(secs)) return null;
+    const clamped = Math.min(MAX_POMODORO_SECONDS, Math.max(MIN_POMODORO_SECONDS, Math.round(secs)));
+    return { type: 'set_duration', seconds: clamped };
+  }
+
+  const allowed = new Set([
+    'toggle',
+    'reset',
+    'mode_foco',
+    'mode_pausa',
+    'mode_pausa_longa',
+    'sync_tick',
+    'request_sync'
+  ]);
+  return allowed.has(action) ? { type: action } : null;
+};
+
 const readSessions = () => {
   try {
     if (typeof localStorage === 'undefined') return [];
